@@ -409,6 +409,7 @@ for(const id of [
 ])assert(ids.includes(id),"Chamados: ID novo ausente: "+id);
 assert(html.includes('src="./assets/ticket-desk.js?v=20260927-3"')&&
  html.includes('src="./assets/ticket-diagnostics-core.js?v=20260927-3"')&&
+ html.includes('src="./assets/muse-triage.js?v=20261205-1"')&&
  html.includes('href="./assets/ticket-desk.css?v=20260927-3"'),
  "Assets da mesa técnica não estão carregados");
 const desk=get("assets/ticket-desk.js"),diagnostics=get("assets/ticket-diagnostics-core.js"),
