@@ -1,10 +1,15 @@
 # Muse integrado à PROXITI — chat de atendimento, painel e manutenção
 
-Data: 2026-12-05; fase 2 implementada em 2026-12-06. Branch fase 2: `muse/fase2-chat-ao-vivo` (painel-proxiti).
+Data: 2026-12-05; fase 2 implementada em 2026-12-06; auto-resposta de
+simples em 2026-12-06 (autorizado por Humberto 20:32 -03).
 Status fase 1: **publicada** (PR #30 mergeada, commit a9f9336).
-Status fase 2: **código pronto em branch, aguardando 2 passos no Supabase
-(variável MUSE_QUEUE_SECRET + migração) e teste ponta a ponta.**
-Nenhum envio automático ao cliente existe, em nenhuma fase.
+Status fase 2: **publicada** (PR #31 mergeada, commit db6c338); Edge
+Function reimplantada e `MUSE_QUEUE_SECRET` configurado no Supabase
+(verificado ao vivo: `muse-queue` sem segredo responde 401).
+**Envio automático ao cliente existe só para chamados simples** (§7):
+a primeira resposta automática da Muse na criação do chamado, para
+casos rotineiros e reversíveis. Todo o resto continua em rascunho
+para revisão humana, sem envio automático.
 
 ## 1. Como o atendimento funciona hoje (mapeado no código)
 
@@ -44,8 +49,9 @@ Nenhum envio automático ao cliente existe, em nenhuma fase.
   públicas: `online`, `create`, `conversation`, `reply`, `close`, `quotes`,
   `quote_decision`, `customer_register`, `account_*`, `invite` (admin + MFA).
 - Tabelas: `support_tickets` (status `new|triage|in_progress|waiting_customer|
-  resolved|closed`, sem nenhum campo de triagem automática), `support_messages`
-  (`sender_kind customer|staff`), `staff_presence`, `ticket_audit`, etc.
+  resolved|closed`, campos `muse_*` da triagem + `muse_auto_replied_at`/
+  `muse_auto_reply` da auto-resposta de simples), `support_messages`
+  (`sender_kind customer|staff|muse`), `staff_presence`, `ticket_audit`, etc.
   Tickets não são graváveis pelo navegador; só RPCs ou server-side.
 
 ### Supabase — status NÃO verificado
@@ -122,9 +128,12 @@ específico colando o texto.
 - Escalação de crítico: marcar `muse_escalate` + avisar Humberto (e-mail
   Resend já existe para `created`/`customer_reply`; estender para crítico).
 
-### O que o Muse NÃO faz sem decisão explícita
-- Responder ao cliente sozinho (sem revisão humana).
-- Encerrar chamado, mudar situação, designar técnico ou enviar proposta.
+### O que o Muse NÃO faz (mesmo após a autorização de 2026-12-06 20:32 -03)
+- Responder sozinha a chamados que não sejam simples (§7): alta/crítica,
+  preço/proposta, perda de dados, incidente de segurança, insatisfação,
+  acesso remoto, mudança de infraestrutura ou qualquer dúvida — esses
+  ficam em rascunho para revisão humana.
+- Encerrar chamado, designar técnico ou enviar proposta.
 - Prometer preço (ver §5), SLA, garantia de recuperação de dados ou prazo.
 
 ## 4. Manutenção de rotina (o que o Muse passa a fazer)
@@ -139,10 +148,9 @@ específico colando o texto.
 - Higiene de docs: manter este arquivo e o README atualizados a cada mudança.
 
 ## 5. Decisões que o Humberto precisa tomar antes do atendimento ao vivo
-1. **Resposta automática ou só rascunho?** Recomendado: só rascunho com
-   revisão humana até a triagem provar acerto. Automático só para
-   "recebemos seu chamado, retorno em até X horas" — e o X precisa ser
-   definido por ele.
+1. **Resposta automática ou só rascunho?** Decidido em 2026-12-06 20:32 -03:
+   a Muse responde sozinha só os chamados simples (§7); o resto continua
+   em rascunho com revisão humana.
 2. **Escalonamento de crítico:** quem recebe, por qual canal (e-mail Resend,
    WhatsApp, ligação) e em quanto tempo. Hoje só existe aviso por e-mail ao
    administrador quando o chamado é criado.
@@ -199,3 +207,49 @@ específico colando o texto.
    teste ponta a ponta: formulário da home como "casa" → chamado aparece
    na fila com selo "Usuário doméstico", triagem gravada e rascunho no
    painel; `muse-queue` op `queue` lista o chamado.
+
+## 7. Auto-resposta de chamados simples — autorizado 2026-12-06 20:32 -03
+
+Humberto: "Sim, assume e responde sozinho os simples". Até então o modo
+era draft-only com revisão humana; a partir desta mudança a Muse responde
+sozinha só os chamados simples, e os demais continuam em rascunho.
+
+**O que é "simples" (conservador, determinístico — `autoReplyFor()` em
+`supabase/functions/proxiti-support/muse-triage.ts`):**
+- Urgência BAIXA; ou MÉDIA apenas para rotina clara de rede/software
+  (Wi-Fi caindo/sinal fraco, computador lento/travando). Nunca ALTA/CRÍTICA.
+- Temas rotineiros e reversíveis: Wi-Fi caindo/sinal fraco, computador
+  lento, reiniciar/posicionar roteador, senha/2FA, orientação básica de
+  backup. Sem perda de dados, sem acesso remoto, sem alteração de
+  infraestrutura, sem promessa de preço/prazo, sem dados sensíveis.
+- Qualquer dúvida, tema fora da lista, cliente insatisfeito ou pedido de
+  preço/prazo: NÃO responde sozinha — vai para rascunho humano e, se
+  crítico, escala por e-mail ao admin (mecanismo existente).
+
+**Como funciona:**
+- No `create` da Edge Function, após a triagem, se o chamado for simples
+  a primeira resposta é gravada como `sender_kind: "muse"` (migração
+  `supabase/muse_auto_reply_v1.sql`) e o chamado vai para
+  `waiting_customer`, com `muse_auto_replied_at`/`muse_auto_reply`
+  registrados. Uma só auto-resposta por chamado, só na criação.
+- A resposta se identifica como automática (Muse/PROXITI), é em pt-BR,
+  sem jargão, no tom da identidade PROXITI, e diz que um técnico humano
+  revisa e pode assumir a qualquer momento.
+- A RPC `proxiti_staff_reply` NÃO é usada: ela exige técnico autenticado
+  (`auth.uid()` com permissão `chat`). A auto-resposta é um insert direto
+  com service_role, visível no painel como "Muse · PROXITI — resposta
+  automática" (bolha com borda tracejada azul) e na auditoria como
+  `muse_replied`.
+- Se a migração `muse_auto_reply_v1.sql` ainda não foi aplicada, o insert
+  da resposta falha por constraint e NADA é enviado — o chamado segue
+  normal, sem quebrar a criação. A auto-resposta só entra no ar depois
+  de: aplicar a migração no SQL Editor + reimplantar a Edge Function.
+- A ação `muse-queue` continua draft-only: ela nunca envia mensagem ao
+  cliente nem altera situação, responsável ou proposta.
+
+**Passos que só o Humberto pode fazer (Supabase dashboard):**
+1. SQL Editor → rodar `supabase/muse_auto_reply_v1.sql` (aditivo).
+2. Reimplantar a Edge Function `proxiti-support` (ou aguardar o deploy
+   automático do merge que toca `supabase/**`).
+3. Guardar o `MUSE_QUEUE_SECRET` no cofre do Muse (ainda pendente) para
+   o agente ler a fila e verificar o ticket #12 no painel.

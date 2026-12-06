@@ -1,5 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.0";
-import { triageText } from "./muse-triage.ts";
+import { triageText, autoReplyFor } from "./muse-triage.ts";
 
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -128,8 +128,10 @@ Deno.serve(async (req: Request) => {
       return json({ online: staff.length }, 200, origin);
     }
     // Fase 2 · Fila do Muse (agente, não navegador): lê chamados novos/em
-    // triagem e grava triagem + rascunho para revisão humana. NUNCA envia
-    // mensagem ao cliente e nunca altera situação, responsável ou proposta.
+    // triagem e grava triagem + rascunho para revisão humana. Esta ação
+    // NUNCA envia mensagem ao cliente e nunca altera situação, responsável
+    // ou proposta. A única resposta automática existe no `create` (abaixo),
+    // só para chamados simples (autorizado 2026-12-06 20:32 -03).
     // Autenticação: segredo compartilhado em MUSE_QUEUE_SECRET (variável da
     // Edge Function no Supabase; nunca commitar o valor). Sem o segredo
     // configurado a ação fica indisponível (503). O segredo viaja no header
@@ -444,6 +446,35 @@ Deno.serve(async (req: Request) => {
         ticket_id:ticket.id,sender_kind:"customer",body:description
       });
       if (msgError) throw msgError;
+      // Auto-resposta de chamados SIMPLES (autorizado por Humberto em
+      // 2026-12-06 20:32 -03): só urgência baixa (ou média com rotina clara),
+      // só temas rotineiros e reversíveis, sem bloqueadores — ver
+      // autoReplyFor() em muse-triage.ts. Todo o resto fica em rascunho
+      // para revisão humana. A resposta é gravada como sender_kind "muse"
+      // (migração muse_auto_reply_v1.sql); se a migração ainda não foi
+      // aplicada, o insert falha e NADA é enviado — o chamado segue normal,
+      // sem quebrar a criação. A resposta nunca usa a RPC de resposta da
+      // equipe (ela exige técnico autenticado) nem inventa preço/prazo.
+      const auto = autoReplyFor(triage, subject, description);
+      if (auto.simple && auto.text) {
+        try {
+          const { error: autoError } = await admin.from("support_messages").insert({
+            ticket_id: ticket.id, sender_kind: "muse", body: auto.text,
+          });
+          if (!autoError) {
+            const { error: flagError } = await admin.from("support_tickets").update({
+              status: "waiting_customer", muse_auto_replied_at: new Date().toISOString(),
+              muse_auto_reply: auto.text, updated_at: new Date().toISOString(),
+            }).eq("id", ticket.id);
+            if (flagError) console.warn("PROXITI: resposta automática enviada, mas o registro no chamado falhou.", flagError.code || "unknown");
+          } else {
+            console.warn("PROXITI: resposta automática não enviada (migração pendente?).", autoError.code || "unknown");
+          }
+        } catch (error) {
+          console.warn("PROXITI: resposta automática indisponível (chamado preservado).",
+            error instanceof Error ? error.name : "unknown");
+        }
+      }
       await notifyAdministrators(ticket.reference, "created", ticket.id);
       return json({
         ok:true,id:ticket.id,reference:ticket.reference,access_token:secret,
