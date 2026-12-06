@@ -32,6 +32,13 @@ assert(edge.includes('status: "waiting_customer"'), "Chamado com auto-resposta n
 assert(autoMigration.includes("sender_kind in ('customer', 'staff', 'muse')"), "Migração sem sender_kind muse");
 assert(autoMigration.includes("muse_auto_replied_at"), "Migração sem registro de auto-resposta");
 assert(autoMigration.includes("'muse_replied'"), "Migração sem auditoria muse_replied");
+// Regressão 2026-12-06 (erro 23514): a constraint de auditoria precisa
+// aceitar TODAS as ações já existentes no banco (lista completa de
+// agenda_integrity_v10.sql) + muse_replied; omitir uma delas faz o
+// ADD CONSTRAINT falhar contra os registros existentes.
+for (const a of ["created","claimed","assigned","unassigned","status_changed","staff_replied","customer_replied","note_added","checklist_created","checklist_updated","attachment_added","appointment_created","appointment_updated","appointment_rescheduled","device_updated","report_saved","muse_replied"]) {
+  assert(autoMigration.includes("'" + a + "'"), "Migração sem ação de auditoria: " + a);
+}
 assert(autoMigration.includes("proxiti_audit_message"), "Migração sem atualizar o trigger de auditoria");
 // O painel exibe a resposta automática como Muse, não como cliente.
 assert(operations.includes("Muse · PROXITI — resposta automática"), "Painel sem rótulo de resposta automática");

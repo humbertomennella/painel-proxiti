@@ -475,7 +475,8 @@ const museAutoMigration=get("supabase/muse_auto_reply_v1.sql");
 assert(museServer.includes("autoReplyFor")&&museServer.includes("1.1-auto")&&
  edge.includes('sender_kind: "muse"')&&edge.includes("muse_auto_replied_at")&&
  museAutoMigration.includes("sender_kind in ('customer', 'staff', 'muse')")&&
- museAutoMigration.includes("'muse_replied'"),
+ museAutoMigration.includes("'muse_replied'")&&
+ ["note_added","checklist_created","checklist_updated","attachment_added","appointment_created","appointment_updated","appointment_rescheduled","device_updated","report_saved"].every((a)=>museAutoMigration.includes("'"+a+"'")),
  "Auto-resposta de simples incompleta (servidor, Edge Function ou migração)");
 assert(ops.includes("Muse · PROXITI — resposta automática"),
  "Painel não rotula a resposta automática da Muse");
