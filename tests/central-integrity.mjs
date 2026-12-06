@@ -409,7 +409,7 @@ for(const id of [
 ])assert(ids.includes(id),"Chamados: ID novo ausente: "+id);
 assert(html.includes('src="./assets/ticket-desk.js?v=20260927-3"')&&
  html.includes('src="./assets/ticket-diagnostics-core.js?v=20260927-3"')&&
- html.includes('src="./assets/muse-triage.js?v=20261205-1"')&&
+ html.includes('src="./assets/muse-triage.js?v=20261206-2"')&&
  html.includes('href="./assets/ticket-desk.css?v=20260927-3"'),
  "Assets da mesa técnica não estão carregados");
 const desk=get("assets/ticket-desk.js"),diagnostics=get("assets/ticket-diagnostics-core.js"),
@@ -444,4 +444,29 @@ assert(opsGuide.includes("domínio de envio do Resend está verificado e habilit
  notifier.includes('"customer_reply"')&&
  notifier.includes('"quote_decision"'),
  "Documento de avisos deve refletir a Edge Function e distinguir e-mail entregue de notificação local");
+/* Fase 2 · Triagem Muse no servidor + fila muse-queue */
+const edge=get("supabase/functions/proxiti-support/index.ts");
+const museMigration=get("supabase/muse_triage_v1.sql");
+const museServer=get("supabase/functions/proxiti-support/muse-triage.ts");
+const musePanel=get("assets/muse-triage.js");
+const ops=get("assets/operations.js");
+assert(edge.includes('action === "muse-queue"')&&
+ edge.includes('Deno.env.get("MUSE_QUEUE_SECRET")')&&
+ edge.includes('x-muse-secret')&&
+ edge.includes("triageText(subject, description)")&&
+ edge.includes('"muse_critical"')&&
+ !/MUSE_QUEUE_SECRET\s*=\s*["'][^"']+["']/.test(edge),
+ "Fila muse-queue ausente, sem segredo de ambiente ou com segredo literal");
+assert(museMigration.includes("muse_draft")&&museMigration.includes("muse_urgency")&&
+ museMigration.includes("muse_escalate"),
+ "Migração da triagem Muse incompleta");
+assert(museServer.includes("Triagem Muse · rascunho, não confirmado.")&&
+ musePanel.includes("Triagem gravada na criação do chamado")&&
+ musePanel.includes("1.1-stored"),
+ "Triagem do servidor e do painel divergentes");
+assert(ops.includes("muse_urgency,muse_type,muse_escalate,muse_triaged_at,muse_summary,muse_draft")&&
+ ops.includes("customer_type")&&ops.includes("Usuário doméstico"),
+ "Fila do painel não expõe triagem Muse nem tipo de cliente");
+assert(!/proxiti_staff_reply/.test(edge.split("muse-queue")[1]||""),
+ "muse-queue não pode enviar resposta de equipe");
 console.log("PASS: mesa técnica, direitos, segurança e IDs preservados.");
