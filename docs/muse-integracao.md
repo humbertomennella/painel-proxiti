@@ -1,8 +1,10 @@
 # Muse integrado à PROXITI — chat de atendimento, painel e manutenção
 
-Data: 2026-12-05. Branch: `muse/integracao-chat-painel-v1` (painel-proxiti).
-Status: **preparação em branch, NÃO publicado, NÃO em produção.**
-Nada foi mergeado na main. Nenhum envio automático ao cliente existe.
+Data: 2026-12-05; fase 2 implementada em 2026-12-06. Branch fase 2: `muse/fase2-chat-ao-vivo` (painel-proxiti).
+Status fase 1: **publicada** (PR #30 mergeada, commit a9f9336).
+Status fase 2: **código pronto em branch, aguardando 2 passos no Supabase
+(variável MUSE_QUEUE_SECRET + migração) e teste ponta a ponta.**
+Nenhum envio automático ao cliente existe, em nenhuma fase.
 
 ## 1. Como o atendimento funciona hoje (mapeado no código)
 
@@ -71,14 +73,14 @@ Somente no `painel-proxiti`, sem tocar no site nem no banco em produção:
 | `index.html` | 1 linha: carrega `assets/muse-triage.js?v=20261205-1` após `ticket-desk.js`. |
 | `tests/central-integrity.mjs` | Inclui o novo script na lista verificada e afirma a tag de script. |
 | `.github/workflows/central-ci.yml` | Roda `node --check assets/muse-triage.js` + `node tests/muse-triage.mjs`. |
-| `supabase/muse_triage_v1.sql` (novo, **NÃO aplicado**) | Colunas aditivas em `support_tickets`: `muse_urgency`, `muse_type`, `muse_escalate`, `muse_triaged_at`, `muse_summary`. Só para a fase 2, após revisão. |
+| `supabase/muse_triage_v1.sql` (**NÃO aplicado** — aplicar no SQL Editor, ver §6) | Colunas aditivas em `support_tickets`: `muse_urgency`, `muse_type`, `muse_escalate`, `muse_triaged_at`, `muse_summary`, `muse_draft`. |
 | `docs/muse-integracao.md` (este arquivo) | Desenho completo + decisões pendentes. |
 
 Testes: `node tests/muse-triage.mjs` passa localmente (arquivos novos, sem
 executar código do repositório). O CI do PR roda a suíte completa; conferir o
 resultado no PR antes de mergear.
 
-## 3. Atendimento no chat — desenho (fase 2, ainda não implementado)
+## 3. Atendimento no chat — desenho (fase 2 implementada em código, ver §6)
 
 O Muse **não é um serviço HTTP** que a Edge Function possa chamar: não existe
 endpoint do Muse para o site invocar. Por isso o atendimento ao vivo funciona
@@ -94,8 +96,8 @@ Visitante (site /atendimento/)
   → Cliente recebe no chat; se crítico, escalar conforme §4
 ```
 
-Para o Muse ler a fila, falta uma via de acesso ao Supabase — hoje **não há
-conector Supabase no Muse**. Opções, em ordem de preferência:
+Para o Muse ler a fila, a via escolhida foi a opção 1 abaixo, implementada
+na fase 2 (aguardando só o segredo no Supabase). Opções avaliadas:
 1. **Endpoint dedicado na Edge Function** (`action:"muse-queue"` + segredo
    compartilhado guardado no cofre do Muse): devolve tickets `new/triage` e
    aceita rascunhos. Exige alterar `index.ts` + segredo; é a via mais
@@ -156,17 +158,44 @@ específico colando o texto.
 6. **Horário de atendimento:** o Muse tria 24h, mas resposta humana só no
    horário que o Humberto definir — o rascunho precisa dizer isso ao cliente.
 
-## 6. Fase 2 (depois das decisões) — arquivos exatos
-- `painel/supabase/functions/proxiti-support/index.ts`: nova ação
-  `muse-triage` (determinística, mesmas regras do JS) preenchendo `muse_*`
-  no `insert` de `create`; nova ação `muse-queue` (autenticada por segredo)
-  para o Muse ler a fila e gravar rascunhos.
-- `painel/supabase/muse_triage_v1.sql`: aplicar no SQL Editor do Supabase
-  (depois de confirmar o projeto ativo).
-- `painel/assets/muse-triage.js`: passar a exibir os campos `muse_*` gravados
-  quando existirem, mantendo o cálculo local como fallback.
-- `proxiti` (site): nenhum código novo no chat; apenas texto na página de
-  atendimento informando que a primeira triagem pode ser automática e o
-  horário de resposta humana (após decisão 6).
-- Testes: estender `tests/muse-triage.mjs` + smoke da Edge Function em
-  `integration-smoke.yml` (ação `muse-triage` com payload sintético).
+## 6. Fase 2 — implementada em 2026-12-06 (branch `muse/fase2-chat-ao-vivo`)
+- `supabase/functions/proxiti-support/muse-triage.ts` (novo): `triageText()`
+  determinístico, mesmas regras de `assets/muse-triage.js` (mesmos termos,
+  ordem e urgência). Testes em `tests/muse-triage-server.mjs`.
+- `supabase/functions/proxiti-support/index.ts`: `create` preenche `muse_*`
+  na criação do chamado; se a migração ainda não foi aplicada, o insert
+  retenta sem as colunas `muse_*` — o chat nunca quebra por causa da
+  triagem. Nova ação `muse-queue` (op `queue`: lista chamados `new`/`triage`;
+  op `triage`: grava `muse_*` + `muse_draft`), autenticada por
+  `MUSE_QUEUE_SECRET` (variável da Edge Function, header `x-muse-secret`,
+  comparação por SHA-256, limite 120/h). Escalonamento crítico novo
+  dispara o aviso Resend existente (`muse_critical`). A fila nunca envia
+  mensagem ao cliente nem altera situação, responsável ou proposta.
+- `supabase/muse_triage_v1.sql`: ganhou a coluna `muse_draft` (rascunho,
+  até 2000 caracteres). **Aplicar no SQL Editor do Supabase** (projeto
+  qbqfbrbbsvpftmtfhfab, confirmado ativo em 2026-12-06: DNS Status 0 e
+  `action:"online"` HTTP 200).
+- `assets/muse-triage.js` (v1.1-stored): exibe a triagem gravada quando o
+  chamado tem `muse_*`; cálculo local continua como fallback e no botão
+  "Analisar chamado". `assets/operations.js`: a fila carrega `customer_type`
+  + `muse_*` e mostra o selo "Usuário doméstico" no chamado.
+- `proxiti` (site): nenhum código novo no chat. Observação: o rótulo
+  "Usuário doméstico" é enviado pelo formulário da home (`site-requests.js`,
+  `customer_type`); o chat de `/atendimento/` não coleta esse dado — o
+  teste ponta a ponta deve usar o formulário da home como "casa".
+- Testes: `tests/muse-triage.mjs`, `tests/muse-triage-server.mjs`,
+  `tests/muse-queue.mjs` + asserções de fase 2 em
+  `tests/central-integrity.mjs`. Smoke de `muse-queue` não entra no
+  `integration-smoke.yml` (precisaria do segredo no CI; workflow não pode
+  ser editado pelo GitHub App).
+
+### Passos que só o Humberto pode fazer (Supabase dashboard)
+1. SQL Editor → rodar `supabase/muse_triage_v1.sql` (aditivo, sem apagar dados).
+2. Edge Functions → proxiti-support → Secrets → criar `MUSE_QUEUE_SECRET`
+   com um valor aleatório longo; guardar o mesmo valor no cofre do Muse.
+   Sem ele, `muse-queue` responde 503 e a triagem na criação continua
+   funcionando (campos `muse_*` gravados; o agente só não lê a fila).
+3. Depois do deploy da função (automático no merge que toca `supabase/**`),
+   teste ponta a ponta: formulário da home como "casa" → chamado aparece
+   na fila com selo "Usuário doméstico", triagem gravada e rascunho no
+   painel; `muse-queue` op `queue` lista o chamado.
