@@ -477,6 +477,7 @@ html[data-theme] body.workspace-mode #ops-tickets .ticket-inbox-foot small{
  white-space:normal;overflow-wrap:anywhere;text-align:right;
 }
 html[data-theme] body.workspace-mode #ops-tickets .ticket-inbox-unread{font-size:11px}
+html[data-theme] body.workspace-mode #ops-tickets .ticket-inbox-domestic{font-size:11px;font-weight:600;color:var(--px-blue);border:1px solid var(--px-blue);border-radius:999px;padding:1px 7px;white-space:nowrap}
 html[data-theme] body.workspace-mode #ops-tickets .ticket-list-head strong,
 html[data-theme] body.workspace-mode #ops-tickets #ticket-table-result{font-size:13px}
 html[data-theme] body.workspace-mode #ops-tickets #ticket-description,

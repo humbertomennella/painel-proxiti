@@ -337,6 +337,7 @@
       const subject=elem("span",t.subject,"ticket-inbox-subject");
       const foot=elem("span","","ticket-inbox-foot");
       foot.append(statusPill(t.status),elem("small",staffName(t.assigned_to)));
+      if(t.customer_type==="Usuário doméstico")foot.append(elem("span","Usuário doméstico","ticket-inbox-domestic"));
       if(unread||fresh)foot.append(elem("span",unread?unread+" não lida"+(unread===1?"":"s"):"Novo","ticket-inbox-unread"));
       card.replaceChildren(top,subject,foot);item.append(card);list.append(item);
     }
@@ -580,7 +581,7 @@
     if(!state.ticketsReady)overviewStatus("loading");
     try{
       const tickets=await query(db.from("support_tickets")
-        .select("id,reference,customer_name,customer_email,customer_phone,subject,description,status,source,assigned_to,created_at")
+        .select("id,reference,customer_name,customer_email,customer_phone,subject,description,status,source,assigned_to,created_at,customer_type,muse_urgency,muse_type,muse_escalate,muse_triaged_at,muse_summary,muse_draft")
         .order("created_at",{ascending:false}).limit(100));
       if(!same())return;
       state.tickets=tickets;
@@ -637,7 +638,8 @@
     el("ticket-subject").textContent=t.subject;
     el("ticket-current-status").replaceChildren(statusPill(t.status));
     el("ticket-customer").textContent=t.customer_name+" · "+t.customer_email+
-      (t.customer_phone?" · "+t.customer_phone:"");
+      (t.customer_phone?" · "+t.customer_phone:"")+
+      (t.customer_type?" · "+t.customer_type:"");
     el("ticket-context").textContent=t.customer_name+" · Responsável: "+(t.assigned_to===state.user.id?(state.profile?.display_name||"Você"):staffName(t.assigned_to));
     el("ticket-description").textContent=t.description;
     el("ticket-status").value=t.status;
