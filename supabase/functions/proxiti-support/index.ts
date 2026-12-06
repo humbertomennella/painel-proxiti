@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.0";
+import { triageText } from "./muse-triage.ts";
 
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -61,7 +62,7 @@ async function onlineStaff() {
 
 
 /** Aviso administrativo sem dados pessoais: ativado somente após cadastrar RESEND_API_KEY no Supabase. */
-async function notifyAdministrators(reference: number, event: "created" | "customer_reply" | "quote_decision", eventId: string): Promise<void> {
+async function notifyAdministrators(reference: number, event: "created" | "customer_reply" | "quote_decision" | "muse_critical", eventId: string): Promise<void> {
   const apiKey = Deno.env.get("RESEND_API_KEY") || "";
   if (!apiKey) return;
   try {
@@ -78,7 +79,8 @@ async function notifyAdministrators(reference: number, event: "created" | "custo
     if (!to.length) { console.warn("PROXITI: nenhum administrador com e-mail para o aviso."); return; }
     const number = String(reference);
     const title = event === "created" ? "Novo chamado" :
-      event === "quote_decision" ? "Cliente respondeu ao orçamento" : "Nova mensagem de cliente";
+      event === "quote_decision" ? "Cliente respondeu ao orçamento" :
+      event === "muse_critical" ? "Chamado crítico — triagem Muse" : "Nova mensagem de cliente";
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: {
@@ -124,6 +126,60 @@ Deno.serve(async (req: Request) => {
     if (action === "online") {
       const staff = await onlineStaff();
       return json({ online: staff.length }, 200, origin);
+    }
+    // Fase 2 · Fila do Muse (agente, não navegador): lê chamados novos/em
+    // triagem e grava triagem + rascunho para revisão humana. NUNCA envia
+    // mensagem ao cliente e nunca altera situação, responsável ou proposta.
+    // Autenticação: segredo compartilhado em MUSE_QUEUE_SECRET (variável da
+    // Edge Function no Supabase; nunca commitar o valor). Sem o segredo
+    // configurado a ação fica indisponível (503). O segredo viaja no header
+    // x-muse-secret e é comparado por hash SHA-256, sem gravar o valor.
+    if (action === "muse-queue") {
+      const configured = Deno.env.get("MUSE_QUEUE_SECRET") || "";
+      if (!configured) return json({ error: "Fila do Muse indisponível." }, 503, origin);
+      const presented = req.headers.get("x-muse-secret") || "";
+      if (!presented || (await digest(presented)) !== (await digest(configured)))
+        return json({ error: "Acesso não autorizado." }, 401, origin);
+      if (!await limit("muse-queue", true, 120))
+        return json({ error: "Muitas consultas à fila. Aguarde um pouco." }, 429, origin);
+      const op = clean(body.op, 20);
+      if (op === "queue") {
+        const { data, error } = await admin.from("support_tickets")
+          .select("id,reference,subject,description,customer_name,customer_email,customer_type,status,source,created_at,muse_urgency,muse_type,muse_escalate,muse_triaged_at,muse_summary,muse_draft")
+          .in("status", ["new", "triage"]).order("created_at", { ascending: true }).limit(50);
+        if (error) throw error;
+        const tickets = (data || []).map((t: any) => ({
+          ...t, description: String(t.description || "").slice(0, 2000),
+        }));
+        return json({ tickets }, 200, origin);
+      }
+      if (op === "triage") {
+        const ticketId = clean(body.ticket_id, 36);
+        const urgency = clean(body.muse_urgency, 20);
+        const type = clean(body.muse_type, 20);
+        const summary = clean(body.muse_summary, 1000);
+        const draft = clean(body.muse_draft, 2000);
+        const escalate = body.muse_escalate === true;
+        const validUrgency = ["critica", "alta", "media", "baixa"].includes(urgency);
+        const validType = ["backup", "seguranca", "rede", "hardware", "software", "acesso", "comercial", "geral"].includes(type);
+        if (!validUuid(ticketId) || !validUrgency || !validType)
+          return json({ error: "Triagem inválida: confira chamado, urgência e tipo." }, 400, origin);
+        const { data: current, error: readError } = await admin.from("support_tickets")
+          .select("id,reference,muse_escalate").eq("id", ticketId).maybeSingle();
+        if (readError || !current) return json({ error: "Chamado não encontrado." }, 404, origin);
+        const { error } = await admin.from("support_tickets").update({
+          muse_urgency: urgency, muse_type: type, muse_escalate: escalate,
+          muse_triaged_at: new Date().toISOString(), muse_summary: summary || null,
+          muse_draft: draft || null, updated_at: new Date().toISOString(),
+        }).eq("id", ticketId);
+        if (error) throw error;
+        // Crítico novo (não era escalado antes): aviso por e-mail ao admin
+        // pelo canal Resend já existente. Não reenvia se já estava escalado.
+        if (escalate && !current.muse_escalate)
+          await notifyAdministrators(current.reference, "muse_critical", ticketId);
+        return json({ ok: true }, 200, origin);
+      }
+      return json({ error: "Operação da fila desconhecida." }, 400, origin);
     }
     // Cadastro público da Minha PROXITI: não exige recebimento de e-mail.
     // A confirmação técnica do Auth permite login imediato, mas NÃO comprova
@@ -363,12 +419,27 @@ Deno.serve(async (req: Request) => {
         assignedTo = (staff.find((s: any) => s.profiles.role === "technician") || staff[0])?.staff_id ?? null;
       }
       const secret = token(), accessHash = await digest(secret);
-      const { data: ticket, error } = await admin.from("support_tickets").insert({
+      // Fase 2: triagem determinística na criação (mesmas regras do painel).
+      // Se a migração muse_triage_v1 ainda não foi aplicada, o insert com
+      // as colunas muse_* falha (PGRST204/coluna inexistente) e o chamado é
+      // criado sem elas — o chat nunca quebra por causa da triagem.
+      const triage = triageText(subject, description);
+      const ticketRow: Record<string, unknown> = {
         customer_name:name,customer_email:email,customer_phone:phone||null,subject,
         description,service_type:serviceType||null,impact:impact||null,customer_type:customerType||null,
-        source,assigned_to:assignedTo,access_hash:accessHash
-      }).select("id,reference,status,assigned_to").single();
-      if (error || !ticket) throw error || new Error("ticket missing");
+        source,assigned_to:assignedTo,access_hash:accessHash,
+        muse_urgency:triage.urgency,muse_type:triage.type,muse_escalate:triage.escalate,
+        muse_triaged_at:new Date().toISOString(),muse_summary:triage.summary,
+      };
+      let ticket: any = null, insertError: any = null;
+      ({ data: ticket, error: insertError } = await admin.from("support_tickets").insert(ticketRow)
+        .select("id,reference,status,assigned_to").single());
+      if (insertError && String(insertError.message || "").includes("muse_")) {
+        const { muse_urgency: _u, muse_type: _t, muse_escalate: _e, muse_triaged_at: _a, muse_summary: _s, ...plainRow } = ticketRow;
+        ({ data: ticket, error: insertError } = await admin.from("support_tickets").insert(plainRow)
+          .select("id,reference,status,assigned_to").single());
+      }
+      if (insertError || !ticket) throw insertError || new Error("ticket missing");
       const { error: msgError } = await admin.from("support_messages").insert({
         ticket_id:ticket.id,sender_kind:"customer",body:description
       });
