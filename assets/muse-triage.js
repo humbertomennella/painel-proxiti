@@ -1,4 +1,4 @@
-/* PROXITI · Triagem Muse (rascunho) — versão 1.0-local.
+/* PROXITI · Triagem Muse (rascunho) — versão 1.1-stored.
    Processamento determinístico e local, sem envio externo e sem IA generativa.
    Regras de urgência/tipo a partir do texto do chamado; o resultado é apenas
    uma sugestão para o técnico revisar. NADA é enviado ao cliente
@@ -66,7 +66,7 @@ function replyDraft(result){
   lines.push("Com essas informações, verificarei as alternativas mais seguras antes de propor qualquer intervenção. Não envie senhas ou códigos de autenticação.");
   return lines.join("\n");
 }
-if(typeof window!=="undefined")window.PROXITI_MUSE_TRIAGE=Object.freeze({triage,replyDraft,version:"1.0-local"});
+if(typeof window!=="undefined")window.PROXITI_MUSE_TRIAGE=Object.freeze({triage,replyDraft,version:"1.1-stored"});
 /* Ligação com o painel: cria a seção ao abrir um chamado e preenche o
    rascunho somente quando o técnico pede. Não altera nenhum fluxo existente. */
 if(typeof document!=="undefined"&&document.getElementById){
@@ -96,7 +96,7 @@ if(typeof document!=="undefined"&&document.getElementById){
     if(!status||!results)return;
     if(!result){status.textContent="Abra um chamado e analise a triagem antes de responder.";results.replaceChildren();$("muse-triage-to-reply").disabled=true;$("muse-triage-clear").disabled=true;return;}
     if(result.empty){status.textContent="Descrição do chamado vazia: não há o que triar.";results.replaceChildren();$("muse-triage-to-reply").disabled=true;$("muse-triage-clear").disabled=false;return;}
-    status.textContent="Triagem local concluída · urgência "+result.urgency+" · "+result.typeLabel+". Revise antes de agir.";
+    status.textContent=(result.stored?"Triagem gravada na criação do chamado":"Triagem local concluída")+" · urgência "+result.urgency+" · "+result.typeLabel+". Revise antes de agir.";
     const box=document.createElement("div");
     const head=document.createElement("p");head.textContent="Urgência sugerida: "+result.urgency+" · Tipo: "+result.typeLabel+(result.escalate?" · ESCALAR":"");
     const sum=document.createElement("p");sum.textContent=redact(result.summary);
@@ -104,9 +104,23 @@ if(typeof document!=="undefined"&&document.getElementById){
     box.append(head,sum,draft);results.replaceChildren(box);
     $("muse-triage-to-reply").disabled=!canReply();$("muse-triage-clear").disabled=false;
   }
+  function storedResult(){
+    if(!selected||!selected.muse_urgency)return null;
+    const text=[selected.subject||"",selected.description||""].join("\n");
+    const local=window.PROXITI_MUSE_TRIAGE.triage(text);
+    const typeId=selected.muse_type||local.type;
+    const label=typeId===local.type?local.typeLabel:typeId;
+    return {empty:false,stored:true,urgency:selected.muse_urgency,type:typeId,
+      typeLabel:label,signals:local.signals,escalate:!!selected.muse_escalate,
+      escalateReason:local.escalateReason,questions:local.questions,
+      summary:selected.muse_summary||local.summary,
+      draft:selected.muse_draft||local.draft};
+  }
   function run(){
     build();
     if(!selected){render(null);return;}
+    answer=storedResult();
+    if(answer){render(answer);return;}
     const text=[selected.subject||"",selected.description||""].join("\n");
     answer=window.PROXITI_MUSE_TRIAGE.triage(text);
     render(answer);
@@ -119,7 +133,10 @@ if(typeof document!=="undefined"&&document.getElementById){
     editor.focus();
   }
   document.addEventListener("proxiti-ticket-selected",event=>{
-    selected=event.detail?.ticket||null;answer=null;build();render(null);
+    selected=event.detail?.ticket||null;answer=null;build();
+    const stored=storedResult();
+    if(stored){answer=stored;render(answer);return;}
+    render(null);
   });
   document.addEventListener("proxiti-session-ended",()=>{selected=null;answer=null;if(section){section.remove();section=null;}});
   if(window.PROXITI_ACTIVE_TICKET){selected=window.PROXITI_ACTIVE_TICKET;build();}
