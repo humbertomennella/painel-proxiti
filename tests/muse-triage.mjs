@@ -5,7 +5,7 @@ const code=readFileSync(new URL("../assets/muse-triage.js",import.meta.url),"utf
 const window={};
 runInNewContext(code,{window});
 const triage=window.PROXITI_MUSE_TRIAGE;
-assert(triage&&triage.version==="1.1-stored","Triagem Muse indisponível");
+assert(triage&&triage.version==="1.2-auto","Triagem Muse indisponível");
 const checks=[
   ["Ransomware criptografou os arquivos da empresa e a operação parou","critica","seguranca",true],
   ["Backup falhou e os arquivos sumiram do servidor","alta","backup",false],

@@ -409,7 +409,7 @@ for(const id of [
 ])assert(ids.includes(id),"Chamados: ID novo ausente: "+id);
 assert(html.includes('src="./assets/ticket-desk.js?v=20260927-3"')&&
  html.includes('src="./assets/ticket-diagnostics-core.js?v=20260927-3"')&&
- html.includes('src="./assets/muse-triage.js?v=20261206-2"')&&
+ html.includes('src="./assets/muse-triage.js?v=20261206-3"')&&
  html.includes('href="./assets/ticket-desk.css?v=20260927-3"'),
  "Assets da mesa técnica não estão carregados");
 const desk=get("assets/ticket-desk.js"),diagnostics=get("assets/ticket-diagnostics-core.js"),
@@ -462,11 +462,21 @@ assert(museMigration.includes("muse_draft")&&museMigration.includes("muse_urgenc
  "Migração da triagem Muse incompleta");
 assert(museServer.includes("Triagem Muse · rascunho, não confirmado.")&&
  musePanel.includes("Triagem gravada na criação do chamado")&&
- musePanel.includes("1.1-stored"),
+ musePanel.includes("1.2-auto"),
  "Triagem do servidor e do painel divergentes");
 assert(ops.includes("muse_urgency,muse_type,muse_escalate,muse_triaged_at,muse_summary,muse_draft")&&
  ops.includes("customer_type")&&ops.includes("Usuário doméstico"),
  "Fila do painel não expõe triagem Muse nem tipo de cliente");
 assert(!/proxiti_staff_reply/.test(edge.split("muse-queue")[1]||""),
  "muse-queue não pode enviar resposta de equipe");
+/* Auto-resposta de simples (autorizado 2026-12-06 20:32 -03): só no
+   `create`, só para casos rotineiros, nunca pela fila muse-queue. */
+const museAutoMigration=get("supabase/muse_auto_reply_v1.sql");
+assert(museServer.includes("autoReplyFor")&&museServer.includes("1.1-auto")&&
+ edge.includes('sender_kind: "muse"')&&edge.includes("muse_auto_replied_at")&&
+ museAutoMigration.includes("sender_kind in ('customer', 'staff', 'muse')")&&
+ museAutoMigration.includes("'muse_replied'"),
+ "Auto-resposta de simples incompleta (servidor, Edge Function ou migração)");
+assert(ops.includes("Muse · PROXITI — resposta automática"),
+ "Painel não rotula a resposta automática da Muse");
 console.log("PASS: mesa técnica, direitos, segurança e IDs preservados.");

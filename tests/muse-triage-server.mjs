@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { triageText } from "../supabase/functions/proxiti-support/muse-triage.ts";
+import { triageText, autoReplyFor } from "../supabase/functions/proxiti-support/muse-triage.ts";
 
 const checks = [
   ["Ransomware criptografou os arquivos da empresa e a operação parou", "critica", "seguranca", true],
@@ -24,6 +24,10 @@ for (const [input, urgency, type, escalate] of checks) {
 const combined = triageText("wifi caindo em casa", "O sinal some justo no cômodo onde trabalho, já reiniciei o roteador.");
 assert.equal(combined.type, "rede", "Assunto+descrição: tipo " + combined.type);
 assert.equal(combined.urgency, "media", "Assunto+descrição: urgência " + combined.urgency);
+// Hífen não pode quebrar o termo: "Wi-Fi" tem que triar como rede.
+const hyphen = triageText("Wi-Fi caindo em casa", "Cai o tempo todo.");
+assert.equal(hyphen.type, "rede", "Wi-Fi com hífen: tipo " + hyphen.type);
+assert.equal(autoReplyFor(hyphen, "Wi-Fi caindo em casa", "Cai o tempo todo.").simple, true, "Wi-Fi com hífen não foi simples");
 const critical = triageText("Vazamento de dados", "clientes afetados, preciso conter agora");
 assert(critical.escalate && critical.escalateReason.length > 0, "Incidente crítico sem motivo de escalonamento");
 // Entrada vazia não quebra e não escala.
@@ -31,4 +35,35 @@ const empty = triageText("", "");
 assert.equal(empty.urgency, "baixa", "Entrada vazia: urgência " + empty.urgency);
 assert.equal(empty.type, "geral", "Entrada vazia: tipo " + empty.type);
 assert.equal(empty.escalate, false, "Entrada vazia escalou");
+// Auto-resposta de simples (autorizado 2026-12-06 20:32 -03): só os
+// casos rotineiros e reversíveis recebem resposta sozinha; o resto vai
+// para rascunho humano. [assunto, descrição, simples?]
+const autoCases = [
+  ["Wi-Fi caindo em casa", "O sinal some justo no cômodo onde trabalho, já reiniciei o roteador.", true],
+  ["Notebook muito lento e travando ao abrir programas", "", true],
+  ["Esqueci a senha e o login está bloqueado", "Preciso redefinir minha senha.", true],
+  ["Como fazer backup das fotos do celular", "Quero uma orientação básica de backup.", true],
+  ["Ransomware criptografou os arquivos da empresa e a operação parou", "", false],
+  ["Quanto custa o suporte mensal para minha empresa", "", false],
+  ["Perdi meus arquivos, o backup falhou", "", false],
+  ["Sem internet em todos os computadores da loja", "", false],
+  ["Estou insatisfeito, quero cancelar o atendimento", "", false],
+  ["ajuda", "", false],
+  ["Wi-Fi caindo e perdi meus arquivos", "", false],
+  ["Wi-Fi caindo, quanto custa um roteador novo?", "", false],
+];
+for (const [subject, description, expected] of autoCases) {
+  const triage = triageText(subject, description);
+  const auto = autoReplyFor(triage, subject, description);
+  assert.equal(auto.simple, expected, subject + ": auto " + auto.simple + " (" + auto.reason + ")");
+  if (expected) {
+    assert(auto.text && auto.text.length > 0 && auto.text.length <= 2000, subject + ": texto automático inválido");
+    assert(auto.text.includes("Muse"), subject + ": resposta sem identificação");
+    assert(auto.text.includes("técnico humano"), subject + ": resposta sem saída para humano");
+    assert(!auto.text.includes("R$"), subject + ": resposta automática promete preço");
+    assert(!/prazo de|em até \d+/.test(auto.text), subject + ": resposta automática promete prazo");
+  } else {
+    assert.equal(auto.text, null, subject + ": caso não-simples gerou texto");
+  }
+}
 console.log("PROXITI Muse: triagem do servidor validada.");

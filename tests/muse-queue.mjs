@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 const fn = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
 const edge = fn("../supabase/functions/proxiti-support/index.ts");
 const migration = fn("../supabase/muse_triage_v1.sql");
+const autoMigration = fn("../supabase/muse_auto_reply_v1.sql");
 const triageServer = fn("../supabase/functions/proxiti-support/muse-triage.ts");
 const panel = fn("../assets/muse-triage.js");
 const operations = fn("../assets/operations.js");
@@ -18,7 +19,23 @@ assert(!/sb_secret|service_role.*["'][A-Za-z0-9]/i.test(edge.replace(/SUPABASE_S
 assert(edge.includes('op === "queue"'), "Op queue ausente");
 assert(edge.includes('op === "triage"'), "Op triage ausente");
 assert(edge.includes('.in("status", ["new", "triage"])'), "Fila não filtra new/triage");
-assert(!edge.includes("proxiti_staff_reply"), "muse-queue não deve enviar resposta de equipe");
+assert(!edge.includes("proxiti_staff_reply"), "Edge Function não deve usar proxiti_staff_reply (exige técnico autenticado)");
+// Auto-resposta de simples (autorizado 2026-12-06 20:32 -03): só no
+// `create`, nunca na ação muse-queue. A fila continua draft-only.
+const queueBlock = edge.slice(edge.indexOf('action === "muse-queue"'), edge.indexOf('action === "customer_register"'));
+assert(!queueBlock.includes('sender_kind: "muse"'), "muse-queue não pode enviar resposta automática");
+assert(edge.includes('autoReplyFor(triage, subject, description)'), "Create não avalia auto-resposta de simples");
+assert(edge.includes('sender_kind: "muse"'), "Create não grava resposta automática como muse");
+assert(edge.includes('muse_auto_replied_at'), "Create não registra a auto-resposta no chamado");
+assert(edge.includes('status: "waiting_customer"'), "Chamado com auto-resposta não muda para waiting_customer");
+// Migração da auto-resposta: remetente muse + auditoria muse_replied.
+assert(autoMigration.includes("sender_kind in ('customer', 'staff', 'muse')"), "Migração sem sender_kind muse");
+assert(autoMigration.includes("muse_auto_replied_at"), "Migração sem registro de auto-resposta");
+assert(autoMigration.includes("'muse_replied'"), "Migração sem auditoria muse_replied");
+assert(autoMigration.includes("proxiti_audit_message"), "Migração sem atualizar o trigger de auditoria");
+// O painel exibe a resposta automática como Muse, não como cliente.
+assert(operations.includes("Muse · PROXITI — resposta automática"), "Painel sem rótulo de resposta automática");
+assert(panel.includes("1.2-auto"), "Painel sem versão 1.2-auto");
 // Validação da triagem gravada.
 for (const v of ['"critica", "alta", "media", "baixa"', '"backup", "seguranca", "rede", "hardware", "software", "acesso", "comercial", "geral"']) {
   assert(edge.includes(v), "Allowlist ausente: " + v);

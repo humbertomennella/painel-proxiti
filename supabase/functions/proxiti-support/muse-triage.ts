@@ -1,12 +1,14 @@
-/* PROXITI · Triagem Muse no servidor (fase 2) — versão 1.0-server.
+/* PROXITI · Triagem Muse no servidor (fase 2 + auto-resposta de simples).
+   Versão 1.1-auto.
    Port determinístico das regras de assets/muse-triage.js: mesmos termos,
    mesma ordem de tipos, mesma lógica de urgência/escalonamento. Sem envio
    externo e sem IA generativa. Usado pela Edge Function no `create` para
    preencher os campos muse_* do chamado; o painel exibe os valores
-   gravados e mantém o cálculo local como fallback. Nada aqui envia
-   mensagem ao cliente: o rascunho de resposta é escrito pelo agente Muse
-   via action:"muse-queue" e só entra no campo de resposta quando o
-   técnico pede. */
+   gravados e mantém o cálculo local como fallback. O rascunho de resposta
+   é escrito pelo agente Muse via action:"muse-queue" e só entra no campo
+   de resposta quando o técnico pede — EXCETO os chamados simples
+   (isSimpleTicket/autoReplyText, autorizado por Humberto em 2026-12-06
+   20:32 -03), que recebem a primeira resposta automática na criação. */
 export type MuseUrgency = "critica" | "alta" | "media" | "baixa";
 export type MuseType =
   | "backup" | "seguranca" | "rede" | "hardware"
@@ -45,7 +47,10 @@ const QUESTIONS: Record<MuseType, string[]> = {
 
 function normalize(text: string): string {
   return String(text || "").toLowerCase().normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9@. ]/g, " ");
+    .replace(/[\u0300-\u036f]/g, "")
+    // Hífen some antes da limpeza: "Wi-Fi" vira "wifi" (e não "wi fi"),
+    // senão o termo "wifi" nunca casa com o assunto mais comum do suporte.
+    .replace(/-/g, "").replace(/[^a-z0-9@. ]/g, " ");
 }
 
 function has(text: string, terms: string[]): boolean {
@@ -86,4 +91,124 @@ export function triageText(subject: string, description: string): MuseTriageResu
     "Perguntas: " + questions.join(" "),
   ].filter(Boolean).join("\n").slice(0, 1000);
   return { urgency, type: type.id, typeLabel: type.label, signals, escalate, escalateReason, summary };
+}
+
+/* ------------------------------------------------------------------ */
+/* Auto-resposta de chamados SIMPLES (autorizado 2026-12-06 20:32 -03) */
+/* ------------------------------------------------------------------ */
+/* "Simples" é conservador e determinístico. Só responde sozinha quando
+   TODAS as condições abaixo valem; qualquer dúvida vira rascunho humano:
+   - urgência BAIXA; ou MÉDIA apenas para rotina clara de rede/software
+     (Wi-Fi caindo/sinal fraco, computador lento/travando);
+   - tipo rede, software ou acesso; backup só para orientação básica
+     ("como fazer backup"), nunca para perda/falha de backup;
+   - nunca alta/crítica, nunca com escalonamento;
+   - nenhum bloqueador no texto: preço/proposta, perda de dados, incidente
+     de segurança, insatisfação/cancelamento, acesso remoto, mudança de
+     infraestrutura, dados sensíveis (CPF, cartão, Pix);
+   - texto com conteúdo suficiente e um só tema claro (vago ou com 3+
+     sinais de tipos diferentes não é simples).
+   A resposta se identifica como automática (Muse/PROXITI), é em pt-BR,
+   sem jargão, só com passos reversíveis, e diz que um técnico humano
+   revisa e pode assumir a qualquer momento. */
+
+export interface MuseAutoReply {
+  simple: boolean;
+  reason: string;
+  text: string | null;
+}
+
+const AUTO_BLOCKERS: string[] = [
+  // Preço / comercial (o assunto "Checkup em casa" do formulário não entra:
+  // é o nome da avaliação gratuita, não um pedido de preço).
+  "orcamento", "proposta", "preco", "valor", "plano", "contrato",
+  "quanto custa", "contratar",
+  // Perda de dados / recuperação.
+  "perdi", "perdido", "perdidos", "sumiu", "sumiram", "backup falhou",
+  "recuperar arquivo", "recuperacao", "restaurar",
+  // Incidente de segurança.
+  "ransomware", "phishing", "golpe", "fraude", "invasao", "hackeado",
+  "malware", "virus", "conta invadida", "vazamento", "criptografou",
+  // Insatisfação / cancelamento.
+  "insatisfeito", "insatisfeita", "pessimo", "pessima", "reclamar",
+  "reclamacao", "cancelar", "reembolso", "indenizacao",
+  // Acesso remoto / mudança de infraestrutura.
+  "acesso remoto", "teamviewer", "anydesk", "servidor", "migrar",
+  "instalar", "instalacao", "rede da empresa", "trocar roteador",
+  // Dados sensíveis.
+  "cpf", "cnpj", "cartao", "pix",
+];
+
+const AUTO_ROUTINE: Record<string, string[]> = {
+  rede: ["wifi", "wi-fi", "sinal fraco", "roteador", "internet lenta"],
+  software: ["lento", "travando", "lentidao"],
+};
+
+const AUTO_BACKUP_GUIDE: string[] = [
+  "como fazer backup", "como faco backup", "backup das fotos",
+  "backup do celular", "backup dos arquivos",
+];
+
+const AUTO_FOOTER =
+  "\n\nSou a Muse, do atendimento PROXITI — esta é uma resposta automática " +
+  "para um caso simples. Um técnico humano revisa todos os chamados e pode " +
+  "assumir a qualquer momento; se preferir falar com uma pessoa, é só " +
+  "responder aqui.";
+
+const AUTO_TEXTS: Record<string, string> = {
+  rede:
+    "Olá! Recebemos seu chamado sobre o Wi-Fi. Antes de um técnico assumir, " +
+    "tenta estes 3 passos — são reversíveis e resolvem a maioria dos casos: " +
+    "1) Desligue o roteador e o modem da tomada por 30 segundos e ligue de novo. " +
+    "2) Deixe o roteador no alto, no centro da casa, longe de paredes grossas, " +
+    "espelhos e da TV. 3) Teste a internet perto do roteador: se perto funciona " +
+    "e longe não, o problema é cobertura, não a internet. Se continuar caindo " +
+    "em todos os cômodos, responde aqui que um técnico humano assume seu chamado." +
+    AUTO_FOOTER,
+  software:
+    "Olá! Recebemos seu chamado sobre o computador lento. Tenta estes passos — " +
+    "são reversíveis: 1) Feche os programas que não está usando. 2) Reinicie o " +
+    "computador. 3) Confira o espaço livre em disco — disco cheio deixa tudo " +
+    "lento. 4) Veja se há atualização pendente do sistema. Se continuar lento " +
+    "depois disso, responde aqui que um técnico humano assume seu chamado." +
+    AUTO_FOOTER,
+  acesso:
+    "Olá! Recebemos seu chamado sobre senha ou segundo fator. Tenta assim: " +
+    "1) Use o link oficial “Esqueci a senha” do próprio serviço para redefinir. " +
+    "2) Nunca compartilhe sua senha ou código de verificação com ninguém — nem " +
+    "com a gente. 3) Confira se o Caps Lock está ativado. Se não tiver código " +
+    "de recuperação ou a conta seguir bloqueada, responde aqui que um técnico " +
+    "humano assume seu chamado." + AUTO_FOOTER,
+  backup:
+    "Olá! Recebemos seu chamado sobre backup. Para um backup básico: 1) Copie " +
+    "os arquivos importantes para um HD externo ou nuvem — e só apague o original " +
+    "depois de confirmar que a cópia abriu. 2) Teste a restauração de um arquivo " +
+    "para confirmar que o backup funciona. Se for recuperar arquivos já perdidos " +
+    "ou o backup falhou, responde aqui que um técnico humano assume seu chamado." +
+    AUTO_FOOTER,
+};
+
+export function autoReplyFor(triage: MuseTriageResult, subject: string, description: string): MuseAutoReply {
+  const notSimple = (reason: string): MuseAutoReply => ({ simple: false, reason, text: null });
+  if (triage.escalate) return notSimple("escalonamento sinalizado");
+  if (triage.urgency === "critica" || triage.urgency === "alta")
+    return notSimple("urgência " + triage.urgency);
+  const text = normalize([subject || "", description || ""].join("\n"));
+  if (text.trim().length < 25) return notSimple("texto vago demais para responder sozinha");
+  if (triage.signals.length >= 3) return notSimple("vários temas ao mesmo tempo");
+  if (has(text, AUTO_BLOCKERS)) return notSimple("tema fora da lista de simples");
+  if (triage.type === "backup") {
+    if (triage.urgency !== "baixa" || !has(text, AUTO_BACKUP_GUIDE))
+      return notSimple("backup fora da orientação básica");
+    return { simple: true, reason: "backup básico, urgência baixa", text: AUTO_TEXTS.backup };
+  }
+  if (triage.type !== "rede" && triage.type !== "software" && triage.type !== "acesso")
+    return notSimple("tipo " + triage.type + " fora da lista de simples");
+  if (triage.urgency === "media") {
+    const routine = AUTO_ROUTINE[triage.type] || [];
+    if (!has(text, routine)) return notSimple("urgência média sem rotina clara");
+  }
+  const reply = AUTO_TEXTS[triage.type];
+  if (!reply) return notSimple("sem texto automático para o tipo");
+  return { simple: true, reason: "simples: " + triage.type + ", urgência " + triage.urgency, text: reply };
 }
