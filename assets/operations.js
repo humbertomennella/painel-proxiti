@@ -449,7 +449,7 @@
       clients:["Clientes","Contatos de chamados autorizados."],
       commercial:["Comercial","Serviços, propostas, registros de recebimento e repasses."],
       reports:["Relatórios","Indicadores de chamados autorizados."],
-      dashboard:["Dashboard","Negócio em uma página: receita, funil, chamados e metas."],
+      dashboard:["Dashboard","Duas perguntas, dois quadros: vendas de IA e operação de suporte."],
       users:["Usuários","Contas e situação de acesso."],
       settings:["Configurações","Aparência, avisos e segurança da conta."]};
     el("ops-heading").textContent=names[view]?.[0]||"Operação";

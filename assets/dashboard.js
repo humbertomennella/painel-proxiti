@@ -46,6 +46,8 @@ function renderKpis(){
   el("dash-kpi-clients").textContent=String(activeClients().length);
   el("dash-kpi-leads").textContent=String(num(state.funnel.leads,0));
   el("dash-kpi-response").textContent="—";
+  // Mesmo valor sem medição nos dois quadros: 1ª resposta aparece em Vendas (KPI) e em Operação.
+  el("dash-ops-response").textContent="—";
 }
 function renderTickets(detail){
   if(!detail)return;
