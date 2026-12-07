@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { readFileSync, existsSync } from "node:fs";
+import { Script } from "node:vm";
+
+const get = path => readFileSync(new URL("../"+path,import.meta.url),"utf8");
+const html=get("index.html");
+const js=get("assets/dashboard.js");
+const css=get("assets/dashboard.css");
+
+// Sintaxe válida e carregamento no HTML.
+new Script(js,{filename:"assets/dashboard.js"});
+assert(html.includes('src="./assets/dashboard.js?v=20261206-1"'),"Script do Dashboard não carregado");
+assert(html.includes('href="./assets/dashboard.css?v=20261206-1"'),"Estilos do Dashboard não carregados");
+assert(existsSync(new URL("../assets/dashboard.js",import.meta.url)),"assets/dashboard.js ausente");
+assert(existsSync(new URL("../assets/dashboard.css",import.meta.url)),"assets/dashboard.css ausente");
+assert.equal((css.match(/{/g)||[]).length,(css.match(/}/g)||[]).length,"CSS do Dashboard desbalanceado");
+assert(css.includes("@media(max-width:680px)"),"Dashboard sem layout móvel");
+
+// Navegação: aba após Relatórios e botão na sidebar, com a mesma visibilidade.
+assert(html.indexOf('data-ops-view="dashboard"')>html.indexOf('data-ops-view="reports"'),
+ "Aba Dashboard deve vir após Relatórios");
+assert(html.includes('data-side-view="dashboard"'),"Dashboard sem acesso na sidebar");
+assert(get("assets/operations.js").includes('dashboard:["Dashboard","Negócio em uma página: receita, funil, chamados e metas."]'),
+ "Título/descrição do Dashboard ausente em showView()");
+assert(get("assets/operations.js").includes('"reports","dashboard","users"'),
+ "Dashboard fora da lista de vistas de showView()");
+assert(get("assets/operations.js").includes('dashboard:can("tickets_view")'),
+ "Dashboard sem a mesma visibilidade de Relatórios");
+assert(html.includes('id="ops-dashboard"'),"Vista #ops-dashboard ausente");
+
+// Todos os IDs referenciados pelo script existem e não há duplicados no HTML.
+const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);
+assert.equal(new Set(ids).size,ids.length,"IDs HTML duplicados");
+for(const id of [...js.matchAll(/\bel\(["']([^"']+)["']\s*\)/g)].map(x=>x[1]))
+  assert(ids.includes(id),"assets/dashboard.js: elemento #"+id+" não existe");
+
+// Números iniciais: zero/— , nenhum cliente inventado.
+for(const id of ["dash-kpi-mrr","dash-kpi-clients","dash-kpi-leads","dash-clients-count"])
+  assert(html.includes('id="'+id+'">0<')||html.includes('id="'+id+'">R$ 0<'),"KPI inicial sem zero: "+id);
+assert(html.includes('id="dash-kpi-response">—<'),"Tempo de 1ª resposta inicial sem —");
+for(const id of ["dash-tickets-new","dash-tickets-progress","dash-tickets-waiting","dash-tickets-unread","dash-tickets-active"])
+  assert(html.includes('id="'+id+'">—<'),"Chamado inicial sem —: "+id);
+assert(html.includes('id="dashboard-status"')&&html.includes("Consultando chamados…"),
+ "Estado inicial de consulta ausente");
+assert(html.includes("Nenhum cliente cadastrado ainda."),"Tabela de clientes deve começar vazia");
+assert(html.includes('id="dash-funnel-leads"')&&html.includes('value="0"'),
+ "Funil deve começar em zero");
+assert(html.includes('id="dash-funnel-rate-diag">—<')&&html.includes('id="dash-funnel-rate-close">—<'),
+ "Taxas do funil sem denominador devem mostrar —");
+assert(html.includes("9 posts")||html.includes('value="9"'),"Instagram sem os 9 posts verificados");
+assert(html.includes("Verificado em 6 Dec 2026; meta: 50 seguidores ao abrir o perfil"),
+ "Nota de verificação do Instagram ausente");
+assert(html.includes("Conta privada"),"Instagram deve indicar conta privada");
+assert(html.includes("R$ 1.500–2.500")&&html.includes("0 de 2 clientes de IA")&&
+ html.includes("0 de 1 cliente de TI gerenciada")&&html.includes("0 de 4 diagnósticos/mês")&&
+ html.includes("0 cancelamentos registrados (meta: 0)"),"Metas de 90 dias incompletas ou sem zero inicial");
+assert(html.includes("Aguardando segredo — muse-queue retorna 401; auto-resposta sem deploy (migration PR #33 pendente, depende do GPT)"),
+ "Caixa de status da fila Muse ausente");
+
+// Persistência local por usuário e checklist de terça.
+assert(js.includes('proxiti-dashboard-v1-'),"Chave localStorage do Dashboard ausente");
+assert(js.includes("PROXITI_ACTIVE_SESSION?.user?.id"),"Persistência deve ser por usuário");
+for(const id of ["dash-check-queue","dash-check-funnel","dash-check-post","dash-check-ai","dash-check-goals"])
+  assert(html.includes('id="'+id+'"'),"Checklist de terça sem #"+id);
+
+// Segurança: o navegador nunca chama a fila Muse nem guarda segredo.
+assert(!/(?:fetch|XMLHttpRequest|sendBeacon)\s*\(/.test(js),
+ "Dashboard não pode fazer chamadas de rede do navegador");
+assert(!js.includes("muse-queue"),"Dashboard não pode referenciar a fila muse-queue");
+assert(!/MUSE_QUEUE_SECRET\s*=/.test(js)&&!js.includes("MUSE_QUEUE_SECRET"),
+ "Dashboard não pode conter segredo");
+assert(js.includes("proxiti-overview-updated"),"Dashboard sem consumo do evento de chamados");
+assert(js.includes("PROXITI_OVERVIEW_SNAPSHOT"),"Dashboard sem leitura do resumo já carregado");
+console.log("Dashboard: navegação, KPIs, chamados, clientes, funil, Instagram, metas e checklist verificados.");
