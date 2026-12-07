@@ -1,0 +1,29 @@
+.dashboard-section{margin:28px 0}
+.dashboard-section h3{margin:0 0 4px}
+.dashboard-section .ops-muted{margin:0 0 14px}
+.dashboard-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.dashboard-card{border:1px solid var(--hatch-widget-border,#d9dee6);border-radius:12px;padding:16px;background:var(--hatch-widget-surface,#fff)}
+.dashboard-card h4{margin:0 0 10px}
+.dashboard-table{width:100%;border-collapse:collapse;font-size:14px}
+.dashboard-table th,.dashboard-table td{padding:8px 6px;text-align:left;border-bottom:1px solid var(--hatch-widget-border,#d9dee6)}
+.dashboard-table th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--hatch-widget-muted,#5b6472)}
+.dashboard-form{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:14px}
+.dashboard-form label{display:flex;flex-direction:column;gap:4px;font-size:13px;min-width:120px;flex:1}
+.dashboard-form input,.dashboard-form select{padding:8px;border:1px solid var(--hatch-widget-border,#c9cfd8);border-radius:8px;background:var(--hatch-widget-surface,#fff);color:var(--hatch-widget-text,#1c2330)}
+.dashboard-funnel{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.dashboard-funnel label{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.dashboard-funnel input{padding:8px;border:1px solid var(--hatch-widget-border,#c9cfd8);border-radius:8px;background:var(--hatch-widget-surface,#fff);color:var(--hatch-widget-text,#1c2330)}
+.dashboard-rates{display:flex;flex-wrap:wrap;gap:16px;margin:12px 0;font-size:14px}
+.dashboard-goal{margin:0 0 16px}
+.dashboard-goal p{display:flex;justify-content:space-between;gap:12px;margin:0 0 6px;font-size:14px}
+.dashboard-bar{height:10px;border-radius:999px;background:var(--hatch-widget-surface-muted,#e8ebf0);overflow:hidden}
+.dashboard-bar>div{height:100%;width:0;border-radius:999px;background:var(--hatch-widget-accent,#1d7a4f);transition:width .3s ease}
+.dashboard-checklist{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.dashboard-checklist label{display:flex;gap:10px;align-items:flex-start;font-size:14px;cursor:pointer}
+.dashboard-checklist input{margin-top:2px;accent-color:var(--hatch-widget-accent,#1d7a4f)}
+.dashboard-note{font-size:13px;color:var(--hatch-widget-muted,#5b6472);margin:8px 0 0}
+@media(max-width:680px){
+ .dashboard-grid{grid-template-columns:1fr}
+ .dashboard-funnel{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .dashboard-table{display:block;overflow-x:auto}
+}

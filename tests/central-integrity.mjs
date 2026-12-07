@@ -7,7 +7,7 @@ const html=get("index.html");
 const scriptPaths=[
   "assets/app.js","assets/alerts.js","assets/operations.js","assets/academy.js","assets/academy-curriculum.js","assets/academy-learning.js","assets/layout.js",
   "assets/profile.js","assets/appearance.js","assets/overview-model.js","assets/overview.js","assets/ticket-workflow.js",
-  "assets/ticket-extras.js","assets/ticket-workspace.js","assets/ticket-solutions.js","assets/ticket-diagnostics-core.js","assets/ticket-desk.js","assets/agenda.js","assets/technical-tools-core.js","assets/technical-tools.js"
+  "assets/ticket-extras.js","assets/ticket-workspace.js","assets/ticket-solutions.js","assets/ticket-diagnostics-core.js","assets/ticket-desk.js","assets/agenda.js","assets/technical-tools-core.js","assets/technical-tools.js","assets/dashboard.js"
 ];
 for (const path of scriptPaths) new Script(get(path),{filename:path});
 const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]);
