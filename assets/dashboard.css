@@ -22,7 +22,28 @@
 .dashboard-checklist label{display:flex;gap:10px;align-items:flex-start;font-size:14px;cursor:pointer}
 .dashboard-checklist input{margin-top:2px;accent-color:var(--hatch-widget-accent,#1d7a4f)}
 .dashboard-note{font-size:13px;color:var(--hatch-widget-muted,#5b6472);margin:8px 0 0}
+/* Reestruturação 2026-12-07: dois quadros, uma pergunta cada. O quadro é um
+   cartão com borda superior na cor do negócio — azul #2F6DF6 para vendas de
+   IA, laranja #F28C45 para operação de suporte — para a separação ser legível
+   sem ler nada. Antes, todas as seções tinham a mesma aparência, o que
+   misturava os três negócios num quadro só. */
+.dashboard-board{margin:28px 0;border:1px solid var(--hatch-widget-border,#d9dee6);border-radius:14px;padding:20px;background:var(--hatch-widget-surface,#fff)}
+.dashboard-board-sales{border-top:4px solid #2F6DF6}
+.dashboard-board-ops{border-top:4px solid #F28C45}
+.dashboard-board-head{margin:0 0 16px}
+.dashboard-board-head .kicker{margin:0 0 4px}
+.dashboard-board-sales .kicker{color:#2F6DF6}
+.dashboard-board-ops .kicker{color:#F28C45}
+.dashboard-board-head h3{margin:0 0 6px;font-size:20px}
+.dashboard-board-head .ops-muted{margin:0}
+.dashboard-board .dashboard-section{margin:20px 0 0}
+.dashboard-board .dashboard-section h4{margin:0 0 4px}
+.dashboard-board .dashboard-section .ops-muted{margin:0 0 14px}
+.dashboard-aux{margin:28px 0 0}
+.dashboard-aux .kicker{margin:0 0 4px}
+.dashboard-aux>.ops-muted{margin:0 0 14px}
 @media(max-width:680px){
+ .dashboard-board{padding:16px}
  .dashboard-grid{grid-template-columns:1fr}
  .dashboard-funnel{grid-template-columns:repeat(2,minmax(0,1fr))}
  .dashboard-table{display:block;overflow-x:auto}

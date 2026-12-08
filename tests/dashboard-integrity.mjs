@@ -9,8 +9,8 @@ const css=get("assets/dashboard.css");
 
 // Sintaxe válida e carregamento no HTML.
 new Script(js,{filename:"assets/dashboard.js"});
-assert(html.includes('src="./assets/dashboard.js?v=20261206-1"'),"Script do Dashboard não carregado");
-assert(html.includes('href="./assets/dashboard.css?v=20261206-1"'),"Estilos do Dashboard não carregados");
+assert(html.includes('src="./assets/dashboard.js?v=20261207-1"'),"Script do Dashboard não carregado");
+assert(html.includes('href="./assets/dashboard.css?v=20261207-1"'),"Estilos do Dashboard não carregados");
 assert(existsSync(new URL("../assets/dashboard.js",import.meta.url)),"assets/dashboard.js ausente");
 assert(existsSync(new URL("../assets/dashboard.css",import.meta.url)),"assets/dashboard.css ausente");
 assert.equal((css.match(/{/g)||[]).length,(css.match(/}/g)||[]).length,"CSS do Dashboard desbalanceado");
@@ -20,7 +20,7 @@ assert(css.includes("@media(max-width:680px)"),"Dashboard sem layout móvel");
 assert(html.indexOf('data-ops-view="dashboard"')>html.indexOf('data-ops-view="reports"'),
  "Aba Dashboard deve vir após Relatórios");
 assert(html.includes('data-side-view="dashboard"'),"Dashboard sem acesso na sidebar");
-assert(get("assets/operations.js").includes('dashboard:["Dashboard","Negócio em uma página: receita, funil, chamados e metas."]'),
+assert(get("assets/operations.js").includes('dashboard:["Dashboard","Duas perguntas, dois quadros: vendas de IA e operação de suporte."]'),
  "Título/descrição do Dashboard ausente em showView()");
 assert(get("assets/operations.js").includes('"reports","dashboard","users"'),
  "Dashboard fora da lista de vistas de showView()");
