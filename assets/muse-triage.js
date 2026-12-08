@@ -88,7 +88,7 @@ if(typeof document!=="undefined"&&document.getElementById){
       +'<div id="muse-triage-results" class="ticket-diagnostic-results" aria-label="Resultado da triagem Muse"></div>'
       +'<div class="ticket-diagnostic-footer"><button type="button" id="muse-triage-to-reply" class="secondary" disabled>Preparar resposta para revisão</button><button type="button" id="muse-triage-clear" class="secondary" disabled>Limpar</button></div>'
       +'<p class="ticket-diagnostic-disclaimer">Sugestão automática local, sem confirmação. Confirme escopo, backup e autorização antes de qualquer intervenção. Neste painel nada é enviado sozinho; a única resposta automática acontece na criação do chamado, só para os casos simples.</p>';
-    $("ticket-diagnostic").after(section);
+    $("ticket-diagnostic").append(section);
     $("muse-triage-run").addEventListener("click",run);
     $("muse-triage-to-reply").addEventListener("click",toReply);
     $("muse-triage-clear").addEventListener("click",()=>{answer=null;render(null);});
