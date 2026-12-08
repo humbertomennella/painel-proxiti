@@ -12,6 +12,17 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
+      - name: Verificar se o projeto Supabase resolve em DNS
+        shell: bash
+        run: |
+          set -euo pipefail
+          HOST=$(sed -n 's/.*url: "https:\/\/\([^"]*\)".*/\1/p' assets/config.js)
+          test -n "$HOST"
+          if ! getent hosts "$HOST" >/dev/null; then
+            echo "ERRO: $HOST não resolve em DNS. O projeto Supabase provavelmente está pausado — retome-o no painel do Supabase e reexecute este workflow."
+            exit 1
+          fi
+          echo "Host do Supabase resolve: $HOST"
       - name: Verificar integração pública e bloqueios
         shell: bash
         run: |

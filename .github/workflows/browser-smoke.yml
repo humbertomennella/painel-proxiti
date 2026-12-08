@@ -61,7 +61,7 @@ permissions:
   contents: read
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -72,8 +72,42 @@ jobs:
           node-version: "22"
       - name: Instalar navegador de teste
         run: |
-          npm install --no-save --no-package-lock playwright@1.55.0
-          npx playwright install --with-deps chromium
+          set -u
+          echo "Node: $(node --version) | npm: $(npm --version) | registry: $(npm config get registry)"
+          npm config set fetch-retries 5
+          npm config set fetch-retry-mintimeout 10000
+          npm config set fetch-retry-maxtimeout 60000
+          echo "== 1/2: instalar o pacote Playwright (npm) =="
+          installed=false
+          for attempt in 1 2 3; do
+            if npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.55.0; then
+              installed=true
+              break
+            fi
+            echo "Tentativa $attempt de npm install falhou; tentando novamente em 15s..."
+            sleep 15
+          done
+          if [ "$installed" = false ]; then
+            echo "Falha ao instalar o pacote Playwright após 3 tentativas."
+            echo "--- últimas linhas do log do npm (diagnóstico) ---"
+            ls -t ~/.npm/_logs/*.log 2>/dev/null | head -1 | xargs -r tail -n 50
+            exit 1
+          fi
+          echo "== 2/2: baixar o Chromium e as dependências do sistema =="
+          installed=false
+          for attempt in 1 2 3; do
+            if npx playwright install --with-deps chromium; then
+              installed=true
+              break
+            fi
+            echo "Tentativa $attempt de playwright install falhou; tentando novamente em 15s..."
+            sleep 15
+          done
+          if [ "$installed" = false ]; then
+            echo "Falha ao instalar o Chromium após 3 tentativas."
+            exit 1
+          fi
+          npx playwright --version
       - name: Inspecionar experiência móvel e desktop
         run: node tests/browser-smoke.mjs
       - name: Validar refino de banners, busca, menu e sidebar com capturas
