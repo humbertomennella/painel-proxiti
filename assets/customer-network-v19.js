@@ -26,10 +26,15 @@ const button=(label,fn)=>{
  const b=make("button",label,"secondary");b.type="button";b.addEventListener("click",fn);return b;
 };
 const noRows=(id,label)=>el(id).replaceChildren(make("p",label,"ops-muted"));
-let epoch=0,portfolio=null,queue=null,approved=[],approvedQuotes=[],accounts=[],crm=[];
+let epoch=0,portfolio=null,queue=null,approved=[],approvedQuotes=[],accounts=[],crm=[],ticketByRef=new Map(),ticketById=new Map();
+// Teste marcado (assunto/nome/e-mail) fora da verdade operacional:
+// filtro de exibição, nunca exclusão de dado.
+const isTestText=v=>/\btestes?\b/i.test(String(v||""))||/teste\s*[—-]\s*ignorar/i.test(String(v||""));
+const isTestTicket=t=>!!t&&(isTestText(t.subject)||isTestText(t.customer_name));
+const isTestAccount=a=>isTestText(a?.display_name)||isTestText(a?.email);
 const match=(s,epochAt)=>s&&view()?.user?.id===s.user.id&&epochAt===epoch;
 function clear(){
- epoch++;portfolio=null;queue=null;approved=[];approvedQuotes=[];accounts=[];crm=[];
+ epoch++;portfolio=null;queue=null;approved=[];approvedQuotes=[];accounts=[];crm=[];ticketByRef=new Map();ticketById=new Map();
  for(const id of ["partner-offer-list","partner-client-list","customer-network-schedules",
  "customer-network-preferences","customer-network-open-offers","customer-network-accounts-list"])
  el(id).replaceChildren();
@@ -51,7 +56,7 @@ async function loadPortfolio(){
 function renderPortfolio(){
  const offers=el("partner-offer-list"),clients=el("partner-client-list");
  offers.replaceChildren();clients.replaceChildren();
- const rows=portfolio?.opportunities||[];
+ const rows=(portfolio?.opportunities||[]).filter(o=>!isTestText(o.subject));
  const offered=rows.filter(o=>o.status==="offered");
  el("partner-portfolio-count").textContent=offered.length?
   offered.length+" oferta(s) em aberto":"Sem ofertas pendentes";
@@ -67,7 +72,7 @@ function renderPortfolio(){
  }
  if(!offered.length)noRows("partner-offer-list",
   "Nenhuma oportunidade pendente. Você continua livre para informar sua disponibilidade.");
- for(const t of portfolio?.tickets||[]){
+ for(const t of (portfolio?.tickets||[]).filter(t=>!isTestTicket(t))){
   const item=record("Chamado #"+t.reference+" · "+t.subject,
    "Cliente do atendimento: "+t.customer_name+" · "+(t.status||"—")+
    " · Atualizado em "+when(t.updated_at));
@@ -78,12 +83,12 @@ function renderPortfolio(){
   }));
   clients.append(item);
  }
- if(!(portfolio?.tickets||[]).length)noRows("partner-client-list",
+ if(!(portfolio?.tickets||[]).filter(t=>!isTestTicket(t)).length)noRows("partner-client-list",
   "Sua carteira ainda não tem atendimentos designados. Os dados aparecem depois do aceite e da autorização.");
  const r=portfolio?.ratings;
  if(r?.count)clients.prepend(make("p",
   "Avaliações recebidas: "+r.count+" · Média: "+r.average+" de 5","ops-muted"));
- const closed=(portfolio?.tickets||[]).filter(t=>["resolved","closed"].includes(t.status));
+ const closed=(portfolio?.tickets||[]).filter(t=>!isTestTicket(t)&&["resolved","closed"].includes(t.status));
  options("partner-feedback-ticket",closed,"Escolha um atendimento concluído",
   t=>t.id,t=>"#"+t.reference+" · "+t.subject);
  el("partner-client-feedback-form").hidden=!closed.length;
@@ -108,13 +113,17 @@ async function loadAdmin(){
  const s=view();if(!admin(s))return;const e=epoch,client=s.client;
  message("customer-network-admin-status","Consultando preferências e oportunidades…");
  try{
-  const [q,quotes,partners]=await Promise.all([
+  const [q,quotes,partners,tickets]=await Promise.all([
    read(client.rpc("proxiti_customer_admin_queue")),
    read(client.from("commercial_quotes").select("id,reference,ticket_id,status,valid_until")
     .eq("status","accepted").order("created_at",{ascending:false}).limit(150)),
-   read(client.rpc("proxiti_partner_admin_list"))]);
+   read(client.rpc("proxiti_partner_admin_list")),
+   read(client.from("support_tickets").select("id,reference,subject,customer_name")
+    .order("created_at",{ascending:false}).limit(500))]);
   if(!match(s,e))return;
-  queue=q;approvedQuotes=quotes||[];approved=(partners||[]).filter(x=>
+  ticketByRef=new Map((tickets||[]).map(t=>[String(t.reference),t]));
+  ticketById=new Map((tickets||[]).map(t=>[t.id,t]));
+  queue=q;approvedQuotes=(quotes||[]).filter(q=>!isTestTicket(ticketById.get(q.ticket_id)));approved=(partners||[]).filter(x=>
     x.status==="active"&&x.approved_for_assignment);
   renderAdmin();message("customer-network-admin-status","Encaminhamentos atualizados.");
  }catch(error){if(match(s,e))message("customer-network-admin-status",
@@ -124,7 +133,9 @@ function renderAdmin(){
  const schedules=el("customer-network-schedules"),prefs=el("customer-network-preferences"),
   offers=el("customer-network-open-offers");
  schedules.replaceChildren();prefs.replaceChildren();offers.replaceChildren();
- for(const r of queue?.requests||[]){
+ const realRequests=(queue?.requests||[]).filter(r=>!isTestTicket(ticketByRef.get(String(r.ticket_reference))));
+ const testRequests=(queue?.requests||[]).length-realRequests.length;
+ for(const r of realRequests){
   const item=record("Chamado #"+r.ticket_reference+" · "+when(r.preferred_at),
    (r.modality==="remote"?"Remoto":"Presencial")+" · Solicitação aguardando confirmação");
   if(r.note)item.append(make("p",r.note));
@@ -134,24 +145,27 @@ function renderAdmin(){
     button("Não confirmar",()=>void reviewSchedule(r,"declined")));
   item.append(actions);schedules.append(item);
  }
- if(!(queue?.requests||[]).length)noRows("customer-network-schedules",
-  "Nenhuma solicitação de horário pendente.");
- for(const p of queue?.preferences||[]){
+ if(!realRequests.length)noRows("customer-network-schedules",
+  "Nenhuma solicitação de horário pendente de chamado real."+
+  (testRequests?" "+testRequests+" solicitação(ões) de chamado de teste fora desta lista e das ações.":""));
+ else if(testRequests)schedules.append(make("p",testRequests+
+  " solicitação(ões) de chamado de teste fora desta lista e das ações.","ops-muted"));
+ for(const p of (queue?.preferences||[]).filter(p=>!isTestTicket(ticketByRef.get(String(p.ticket_reference))))){
   const item=record("Chamado #"+p.ticket_reference,
     "Profissional de preferência: "+p.partner_name+
     ". Consulte a disponibilidade antes de preparar uma oferta.");
   prefs.append(item);
  }
- if(!(queue?.preferences||[]).length)noRows("customer-network-preferences",
+ if(!(queue?.preferences||[]).filter(p=>!isTestTicket(ticketByRef.get(String(p.ticket_reference)))).length)noRows("customer-network-preferences",
   "Nenhuma preferência solicitada em chamados abertos.");
- for(const offer of queue?.offers||[]){
+ for(const offer of (queue?.offers||[]).filter(o=>!isTestTicket(ticketByRef.get(String(o.ticket_reference))))){
   const item=record("Oferta · chamado #"+offer.ticket_reference,
    "Parceiro: "+(approved.find(x=>x.user_id===offer.partner_id)?.display_name||
     "Profissional autorizado")+" · Até "+when(offer.expires_at));
   item.append(button("Cancelar oferta pendente",()=>void cancelOffer(offer)));
   offers.append(item);
  }
- if(!(queue?.offers||[]).length)noRows("customer-network-open-offers",
+ if(!(queue?.offers||[]).filter(o=>!isTestTicket(ticketByRef.get(String(o.ticket_reference)))).length)noRows("customer-network-open-offers",
   "Nenhuma oferta aguardando resposta.");
  options("customer-network-offer-quote",approvedQuotes.filter(q=>
   !(queue?.offers||[]).some(x=>x.ticket_id===q.ticket_id)),
@@ -198,14 +212,17 @@ async function loadAccounts(){
    read(client.rpc("proxiti_customer_admin_directory")),
    read(client.from("client_profiles").select("id,display_name,email,status")
     .eq("status","active").order("display_name").limit(500))]);
-  if(!match(s,e))return;accounts=a||[];crm=c||[];
+  if(!match(s,e))return;accounts=(a||[]).filter(x=>!isTestAccount(x));crm=(c||[]).filter(x=>!isTestAccount(x));
   renderAccounts();message("customer-network-accounts-status","Contas atualizadas.");
  }catch(error){if(match(s,e))message("customer-network-accounts-status",
   "Não foi possível carregar as contas: "+error.message,true);}
 }
 function renderAccounts(){
  const host=el("customer-network-accounts-list");host.replaceChildren();
- for(const a of accounts){
+ const q=String(el("clients-v16-search")?.value||"").trim().toLocaleLowerCase("pt-BR");
+ const visible=q?accounts.filter(a=>[a.display_name,a.email,a.city].some(v=>
+  String(v||"").toLocaleLowerCase("pt-BR").includes(q))):accounts;
+ for(const a of visible){
   const item=record(a.display_name,"E-mail: "+a.email+" · "+a.tickets+
    " chamado(s) vinculado(s) · "+(a.crm_client_id?"CRM vinculado":
    a.email_ownership_verified?"Identidade conferida · CRM ainda separado":
@@ -213,8 +230,9 @@ function renderAccounts(){
   if(a.city)item.append(make("small","Região informada: "+a.city));
   host.append(item);
  }
- if(!accounts.length)noRows("customer-network-accounts-list",
-  "Nenhum cliente criou conta na Minha PROXITI por enquanto.");
+ if(!visible.length)noRows("customer-network-accounts-list",accounts.length?
+  "Nenhuma conta com acesso corresponde à pesquisa de Clientes.":
+  "Nenhum cliente criou conta na Minha PROXITI por enquanto (contas de teste fora desta lista).");
  options("customer-network-account",accounts.filter(a=>!a.crm_client_id&&a.email_ownership_verified),
   "Selecione uma conta com e-mail comprovado",a=>a.user_id,
   a=>a.display_name+" · "+a.email);
@@ -232,6 +250,8 @@ function activate(){
 el("partner-portfolio-refresh").addEventListener("click",()=>void loadPortfolio());
 el("customer-network-refresh").addEventListener("click",()=>void loadAdmin());
 el("customer-network-accounts-refresh").addEventListener("click",()=>void loadAccounts());
+// A busca de Clientes filtra cadastro consolidado E contas com acesso.
+el("clients-v16-search")?.addEventListener("input",()=>{if(accounts.length)renderAccounts();});
 el("partner-client-feedback-form").addEventListener("submit",async event=>{
  event.preventDefault();const s=view();if(!tech(s)||!event.currentTarget.reportValidity())return;
  try{

@@ -141,12 +141,12 @@ function render(data){
  el("overview-kpi-waiting").textContent=String(data.waiting);
  el("overview-action-count").hidden=data.unread===null||data.unread===0;
  el("overview-action-count").textContent=data.unread===null?"":String(data.unread);
- el("overview-metric-unread-label").textContent=data.messagesAllowed?"Pendências não lidas":"Novos chamados não lidos";
+ el("overview-metric-unread-label").textContent=data.messagesAllowed?"Não lidas (chamados)":"Novos chamados não lidos";
  el("overview-metric-unread-description").textContent=!data.messagesAvailable?
    "A verificação de leitura está temporariamente incompleta":
    data.unread===null?"Escopo: ativos e resolvidos aguardando leitura; encerrados e testes fora":
    "Escopo: "+data.unreadActive+" em ativos + "+data.unreadResolved+
-   " em resolvidos aguardando leitura; encerrados e testes fora";
+   " em resolvidos aguardando leitura; encerrados e testes fora. Decisões aguardando aprovação são outra fila (Agentes)";
  el("overview-data-note").textContent="Resumo de "+data.sampleSize+
    (data.sampleSize===1?" chamado real":" chamados reais")+" acessíveis, entre os "+data.sampleLimit+
    " mais recentes"+(data.testCount?"; "+data.testCount+" chamado(s) de teste fora de todos os números e listas desta tela":"")+
@@ -182,7 +182,7 @@ function render(data){
    label.textContent="Consultar a fila";primary.dataset.overviewFilter="all";
    el("overview-banner-title").textContent="Tudo preparado para o próximo atendimento.";
    el("overview-guidance").textContent="Não há chamados ativos entre os registros carregados. Seus recursos continuam disponíveis.";
-   el("overview-hero-state").textContent="Sem pendências na fila carregada";
+   el("overview-hero-state").textContent="Sem chamados ativos na fila carregada";
    el("overview-hero-detail").textContent="Novas solicitações aparecerão aqui quando chegarem.";
    el("overview-next-text").textContent="Sua fila não tem atendimentos ativos no momento.";
  }

@@ -27,6 +27,10 @@ const money=value=>core.asMoney(Number(value||0));
 // Campo ausente/inválido nunca vira R$ 0: mostra — (não verificado).
 const moneyOrDash=value=>value===null||value===undefined||value===""||
  !Number.isFinite(Number(value))?"—":money(value);
+// Zero sem lançamento por trás não é R$ 0,00: é ausência de lançamento.
+// Zero real lançado (há registro) continua R$ 0,00.
+const moneyOrNoLaunch=(value,hasLaunch)=>!hasLaunch&&Number(value||0)===0?
+ "sem lançamento":moneyOrDash(value);
 const isTestTicket=t=>/\btestes?\b/i.test(String(t?.subject||""))||
  /\btestes?\b/i.test(String(t?.customer_name||""))||
  /teste\s*[—-]\s*ignorar/i.test(String(t?.subject||"")+" "+String(t?.customer_name||""));
@@ -105,9 +109,9 @@ function renderCatalog(){
    const label=make("strong",service.code+" · "+service.title),status=make("em",service.active?"Ativo":"Inativo");
    top.append(label,status);card.append(top);
    card.append(make("p",service.description||"Escopo ainda não informado."),
-     make("small","Preço "+money(service.price_cents)+" / "+service.unit_label+
-       " · Custo interno estimado "+money(service.internal_cost_cents)+
-       " · Repasse estimado "+money(service.partner_cost_cents)));
+     make("small","Preço "+moneyOrDash(service.price_cents)+" / "+service.unit_label+
+       " · Custo interno estimado "+moneyOrNoLaunch(service.internal_cost_cents,Number(service.internal_cost_cents)>0)+
+       " · Repasse estimado "+moneyOrNoLaunch(service.partner_cost_cents,Number(service.partner_cost_cents)>0)));
    const edit=make("button","Editar serviço","secondary");edit.type="button";
    edit.addEventListener("click",()=>{
      if(!ok())return;
@@ -367,8 +371,8 @@ function renderDetail(){
    card.append(top,make("p",item.scope_snapshot||"Escopo não informado."),
      make("small","Subtotal do cliente: "+
        money(core.lineCents(item.quantity,item.unit_price_cents))+
-       " · Custo interno previsto: "+money(core.lineCents(item.quantity,item.unit_internal_cost_cents))+
-       " · Repasse estimado: "+money(core.lineCents(item.quantity,item.unit_partner_cost_cents))));
+       " · Custo interno previsto: "+moneyOrNoLaunch(core.lineCents(item.quantity,item.unit_internal_cost_cents),Number(item.unit_internal_cost_cents)>0)+
+       " · Repasse estimado: "+moneyOrNoLaunch(core.lineCents(item.quantity,item.unit_partner_cost_cents),Number(item.unit_partner_cost_cents)>0)));
    if(!issued){
      const remove=make("button","Remover item","secondary");remove.type="button";
      remove.addEventListener("click",()=>void perform(
@@ -382,12 +386,15 @@ function renderDetail(){
  const total=el("commercial-totals");total.replaceChildren();
  const totalCents=Number(d.total_cents)||0,internal=Number(d.internal_cost_cents)||0,
    partner=Number(d.partner_estimate_cents)||0;
+ const hasItems=(d.items||[]).length>0,hasPayments=(d.payments||[]).length>0;
  for(const [label,value,cls] of [
-   ["Total da proposta",money(totalCents),"primary"],
-   ["Custo interno estimado",money(internal),""],
-   ["Repasse estimado",money(partner),""],
-   ["Resultado estimado antes de outras despesas e tributos",money(totalCents-internal-partner),""],
-   ["Recebimento líquido registrado",money(core.paymentNet(d.payments)),""]]){
+   ["Total da proposta",moneyOrNoLaunch(totalCents,hasItems),"primary"],
+   ["Custo interno estimado",moneyOrNoLaunch(internal,hasItems&&internal>0),""],
+   ["Repasse estimado",moneyOrNoLaunch(partner,hasItems&&partner>0),""],
+   ["Resultado estimado antes de outras despesas e tributos",
+     hasItems?money(totalCents-internal-partner):"sem lançamento",""],
+   ["Recebimento líquido registrado",
+     moneyOrNoLaunch(core.paymentNet(d.payments),hasPayments),""]]){
    const row=make("div","","commercial-total-row"+(cls?" "+cls:""));
    row.append(make("span",label),make("strong",value));total.append(row);
  }

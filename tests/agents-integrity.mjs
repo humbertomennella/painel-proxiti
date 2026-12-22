@@ -13,8 +13,8 @@ const sql = get("supabase/agents_control_v1.sql");
 // Sintaxe, carregamento e CSS equilibrado com layout móvel.
 new Script(modelJs, { filename: "assets/agents-model.js" });
 new Script(js, { filename: "assets/agents.js" });
-assert(html.includes('src="./assets/agents-model.js?v=20261222-11"'), "Modelo de agentes não carregado");
-assert(html.includes('src="./assets/agents.js?v=20261222-9"'), "Sala de agentes não carregada");
+assert(html.includes('src="./assets/agents-model.js?v=20261222-12"'), "Modelo de agentes não carregado");
+assert(html.includes('src="./assets/agents.js?v=20261222-10"'), "Sala de agentes não carregada");
 assert(html.includes('href="./assets/agents.css?v=20261222-7"'), "Estilos de agentes não carregados");
 for (const path of ["assets/agents-model.js", "assets/agents.js", "assets/agents.css"])
   assert(existsSync(new URL("../" + path, import.meta.url)), path + " ausente");
@@ -562,3 +562,11 @@ console.log("Lote 6 agentes: heartbeat última/próxima/erro, alertas parado/ven
     "Hero deve encolher no mobile sem repetir altura");
   console.log("Lote B: heartbeat fresco/atraso rotulado, contagens das linhas, fila única explicada, visual estreito verificados.");
 }
+
+// Lote C (auditoria 22/12): Financeiro sem R$ 0,00 sem lançamento e
+// ponte não lidas x decisões.
+assert(modelJs.includes("moneyOrNoLaunch"), "Financeiro sem moneyOrNoLaunch");
+assert(!modelJs.includes('"Aceito " + money(acceptedCents)'),
+  "Aceito zero sem lançamento não pode virar R$ 0,00");
+assert(js.includes("outra contagem (chamados novos/respostas)"),
+  "Fila de decisões sem ponte com não lidas do Início/Dashboard");

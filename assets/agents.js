@@ -61,6 +61,7 @@
         "declarado); a ação leva à tela de origem e nenhuma aprovação é " +
         "registrada aqui enquanto a fila registrada não for lida.";
     }
+    note.textContent += " Esta fila é de decisões aguardando aprovação; \u201cnão lidas\u201d do Início/Dashboard é outra contagem (chamados novos/respostas), não soma com esta.";
     if (counts) {
       note.textContent += " Fila única: " + items.length +
         " decisão(ões) aguardando você aqui · " + counts.unlockItems +

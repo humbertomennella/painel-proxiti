@@ -135,7 +135,8 @@ async function load(){
    read(await client.from("client_profile_audit").select("id,client_id,action,created_at").order("id",{ascending:false}).limit(1000))
   ]);
   if(!valid(client,uid,epoch))return;
-  state.clients=clients||[];state.tickets=tickets||[];state.audit=audit||[];state.loaded=true;
+  state.clients=(clients||[]).filter(c=>!/\btestes?\b/i.test(String(c.display_name||""))&&!/\btestes?\b/i.test(String(c.email||"")));
+  state.tickets=tickets||[];state.audit=audit||[];state.loaded=true;
   renderRegistry();renderLinkChoices();message("Cadastro atualizado. Vincule chamados somente após confirmar a identidade do cliente.");
   if(state.selected&&state.clients.some(c=>c.id===state.selected))void openDetail(state.selected);
  }catch(error){

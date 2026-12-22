@@ -17,6 +17,10 @@
   };
   const money = cents => new Intl.NumberFormat("pt-BR",
     { style: "currency", currency: "BRL" }).format((Number(cents) || 0) / 100);
+  // R$ 0,00 só com lançamento real por trás; sem lançamento, declara a
+  // ausência em vez de exibir zero como se fosse saldo.
+  const moneyOrNoLaunch = (cents, hasLaunch) =>
+    !hasLaunch && (Number(cents) || 0) === 0 ? "sem lançamento" : money(cents);
   const stamp = ms => ms === null ? "sem registro ainda" :
     new Date(ms).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
   const plural = (count, one, many) => count + " " + (count === 1 ? one : many);
@@ -378,9 +382,11 @@
                       "pagamentos declarados aguardando sua conferência") + "."
                   : "Nenhum pagamento declarado aguardando conferência.",
               summary
-                ? "Aceito " + money(acceptedCents) + " · recebido registrado " +
-                  money(receivedCents) + " · saldo sem recebimento registrado " +
-                  money(openBalanceCents) +
+                ? "Aceito " + moneyOrNoLaunch(acceptedCents, acceptedCents > 0) +
+                  " · recebido registrado " +
+                  moneyOrNoLaunch(receivedCents, payments ? payments.length > 0 : receivedCents > 0) +
+                  " · saldo sem recebimento registrado " +
+                  moneyOrNoLaunch(openBalanceCents, acceptedCents > 0) +
                   (acceptedWithBalance.length
                     ? " em " + plural(acceptedWithBalance.length, "proposta aceita",
                         "propostas aceitas") + " (detalhe por proposta nas rotinas)" : "") + "."
@@ -405,9 +411,11 @@
             !summary ? "unverified" : "ready",
             !summary ? "Resumo comercial indisponível nesta leitura."
               : "Relato do mês montado nas rotinas. Recebido líquido registrado: " +
-                money(receivedCents) + " · aceito: " + money(acceptedCents) +
+                moneyOrNoLaunch(receivedCents, payments ? payments.length > 0 : receivedCents > 0) +
+                " · aceito: " + moneyOrNoLaunch(acceptedCents, acceptedCents > 0) +
                 (receivedThisMonth === null ? "."
-                  : " · recebido líquido neste mês: " + money(receivedThisMonth) + "."),
+                  : " · recebido líquido neste mês: " +
+                    moneyOrNoLaunch(receivedThisMonth, receivedThisMonth !== 0) + "."),
             null,
             "Trava: registro manual; não é saldo bancário nem nota fiscal.",
             "CNPJ/nota antes da primeira venda continua pendência sua.")
@@ -609,7 +617,8 @@
         text: quotes
           ? plural(issuedQuotes.length, "proposta aguardando resposta", "propostas aguardando resposta") +
             (expiredQuotes.length ? " (" + plural(expiredQuotes.length, "vencida", "vencidas") + ")" : "") +
-            (summary ? " · saldo aceito sem recebimento registrado: " + money(openBalanceCents) + "." : ".")
+            (summary ? " · saldo aceito sem recebimento registrado: " +
+              moneyOrNoLaunch(openBalanceCents, acceptedCents > 0) + "." : ".")
           : "Propostas não verificadas nesta leitura.",
         view: "commercial"
       });
@@ -776,7 +785,9 @@
         ? new Set(declaredRows.map(row => row.ticket_id).filter(Boolean)).size : null;
       const lines = withBalance.map(row => line(
         qref(row.q) + ": aceito " + money(row.total) + " · recebido registrado " +
-        money(row.received) + " · saldo sem recebimento registrado " + money(row.balance) + ".",
+        moneyOrNoLaunch(row.received,
+          payments.some(p => p.quote_id === row.q.id)) +
+        " · saldo sem recebimento registrado " + money(row.balance) + ".",
         "commercial", "warn"));
       if (declaredTickets)
         lines.push(line(plural(declaredTickets, "pagamento declarado aguardando sua conferência no banco",
@@ -823,16 +834,21 @@
       const monthLabel = new Date(now).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
       const text = [
         "PROXITI — relato financeiro de " + monthLabel + " (registro manual da dashboard)",
-        "Recebido no mês: " + money(monthReceived) +
+        "Recebido no mês: " + moneyOrNoLaunch(monthReceived, inMonth.length > 0) +
           (monthRefunded ? " · devolvido no mês: " + money(monthRefunded) +
             " · líquido do mês: " + money(monthReceived - monthRefunded) : ""),
-        "Total registrado: aceito " + money(summary.accepted_cents) +
-          " · recebido líquido " + money(summary.received_cents) +
+        "Total registrado: aceito " +
+          moneyOrNoLaunch(summary.accepted_cents, Number(summary.accepted_cents) > 0) +
+          " · recebido líquido " +
+          moneyOrNoLaunch(summary.received_cents, payments.length > 0) +
           " · saldo aceito sem recebimento " +
-          money(Math.max((Number(summary.accepted_cents) || 0) -
-            (Number(summary.received_cents) || 0), 0)),
-        "Repasses a parceiro: planejado " + money(summary.payout_planned_cents) +
-          " · registrado como pago " + money(summary.payout_recorded_cents),
+          moneyOrNoLaunch(Math.max((Number(summary.accepted_cents) || 0) -
+            (Number(summary.received_cents) || 0), 0),
+            Number(summary.accepted_cents) > 0),
+        "Repasses a parceiro: planejado " +
+          moneyOrNoLaunch(summary.payout_planned_cents, Number(summary.payout_planned_cents) > 0) +
+          " · registrado como pago " +
+          moneyOrNoLaunch(summary.payout_recorded_cents, Number(summary.payout_recorded_cents) > 0),
         quotes ? "Propostas: " + byStatus("draft") + " em rascunho · " + byStatus("issued") +
           " aguardando resposta · " + byStatus("accepted") + " aceitas · " +
           byStatus("declined") + " recusadas." : "Propostas não verificadas nesta leitura.",
