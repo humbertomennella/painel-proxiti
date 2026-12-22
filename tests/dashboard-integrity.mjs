@@ -54,7 +54,7 @@ assert(html.includes("Conta privada"),"Instagram deve indicar conta privada");
 assert(html.includes("R$ 1.500–2.500")&&html.includes("0 de 2 clientes de IA")&&
  html.includes("0 de 1 cliente de TI gerenciada")&&html.includes("0 de 4 diagnósticos/mês")&&
  html.includes("0 cancelamentos registrados (meta: 0)"),"Metas de 90 dias incompletas ou sem zero inicial");
-assert(html.includes("Aguardando segredo — muse-queue retorna 401; auto-resposta sem deploy (migration PR #33 pendente, depende do GPT)"),
+assert(html.includes("estado real na área Agentes") && html.includes("destrave do lote 5"),
  "Caixa de status da fila Muse ausente");
 
 // Persistência local por usuário e checklist de terça.

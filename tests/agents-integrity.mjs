@@ -13,9 +13,9 @@ const sql = get("supabase/agents_control_v1.sql");
 // Sintaxe, carregamento e CSS equilibrado com layout móvel.
 new Script(modelJs, { filename: "assets/agents-model.js" });
 new Script(js, { filename: "assets/agents.js" });
-assert(html.includes('src="./assets/agents-model.js?v=20261222-3"'), "Modelo de agentes não carregado");
-assert(html.includes('src="./assets/agents.js?v=20261222-3"'), "Sala de agentes não carregada");
-assert(html.includes('href="./assets/agents.css?v=20261222-3"'), "Estilos de agentes não carregados");
+assert(html.includes('src="./assets/agents-model.js?v=20261222-5"'), "Modelo de agentes não carregado");
+assert(html.includes('src="./assets/agents.js?v=20261222-5"'), "Sala de agentes não carregada");
+assert(html.includes('href="./assets/agents.css?v=20261222-5"'), "Estilos de agentes não carregados");
 for (const path of ["assets/agents-model.js", "assets/agents.js", "assets/agents.css"])
   assert(existsSync(new URL("../" + path, import.meta.url)), path + " ausente");
 assert.equal((css.match(/{/g) || []).length, (css.match(/}/g) || []).length, "CSS de agentes desbalanceado");
@@ -91,7 +91,13 @@ const byKey = Object.fromEntries(empty.departments.flatMap(d => d.agents).map(a 
 assert.equal(byKey.triador.state, "ready");
 assert.match(byKey.triador.pending, /Sem demanda/);
 assert.equal(byKey.respondedor.state, "blocked");
-assert.match(byKey.respondedor.note, /401/);
+assert.match(byKey.respondedor.note, /lote 5/);
+// Lote 5: prova real de auto-resposta muda o estado; sem prova, bloqueado.
+const proven = derive({ now, tickets: [], quotes: [],
+  autoReplies: { count: 1, latestAt: new Date(now).toISOString() } });
+const provenByKey = Object.fromEntries(proven.departments.flatMap(d => d.agents).map(a => [a.key, a]));
+assert.equal(provenByKey.respondedor.state, "ready");
+assert.match(provenByKey.respondedor.pending, /auto-resposta registrada/);
 assert.equal(byKey["analista-evidencias"].state, "blocked");
 assert.match(byKey["analista-evidencias"].note, /ticket-evidence/);
 assert.equal(byKey.notificador.state, "blocked");

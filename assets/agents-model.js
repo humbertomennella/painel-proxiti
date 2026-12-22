@@ -54,6 +54,11 @@
     const quoteItems = Array.isArray(input.quoteItems) ? input.quoteItems : null;
     const payments = Array.isArray(input.payments) ? input.payments : null;
     const siteContent = Array.isArray(input.siteContent) ? input.siteContent : null;
+    // Lote 5: autoReplies null = coluna/migração não verificada nesta
+    // leitura; count>0 é a única prova de auto-resposta já enviada.
+    const autoReplies = input.autoReplies && typeof input.autoReplies === "object"
+      ? input.autoReplies : null;
+    const lastAutoReply = autoReplies ? time(autoReplies.latestAt) : null;
 
     const open = tickets ? tickets.filter(t => OPEN.includes(t.status)) : [];
     const triageQueue = open.filter(t =>
@@ -159,14 +164,19 @@
               : "Sem demanda: nenhum chamado novo aguardando triagem.",
             lastTriaged,
             "Trava: urgência alta/crítica, preço, perda de dados, segurança e dúvida escalam para você; nunca promete sessão ou acesso à máquina.",
-            "Regras locais e do servidor. Reclassificação pelo Muse está bloqueada: a fila Muse retorna 401 (segredo divergente)."),
+            drafts.length ? "Rascunho já depositado pela fila Muse é a prova de que ela gravou; o segredo atual não é verificável nesta tela." : "Regras locais e do servidor. Reclassificação pelo Muse depende do destrave da fila (lote 5: segredo alinhado)."),
           agent("respondedor", "Respondedor de simples",
-            "Responderia sozinho só o simples autorizado, uma única vez.",
-            "blocked",
-            "Não afirmar ligado: depende da migração muse_auto_reply_v1 aplicada e da Edge Function republicada.",
-            null,
-            "Trava: nunca responde preço, segurança, perda de dados ou insatisfação.",
-            "Bloqueio exato: migração não verificada no banco e fila Muse em 401."),
+            "Responde sozinho só o simples autorizado, uma única vez, com pausa real.",
+            autoReplies && autoReplies.count > 0 ? "ready" : "blocked",
+            autoReplies && autoReplies.count > 0
+              ? plural(autoReplies.count, "auto-resposta registrada", "auto-respostas registradas") +
+                " em chamado; liga/desliga e pausa geral valem na Edge Function."
+              : "Nenhuma auto-resposta registrada: não afirmar ligado até a primeira prova em chamado.",
+            lastAutoReply,
+            "Trava: nunca responde preço, urgência, segurança, perda de dados ou insatisfação; desligado ou pausado, não envia.",
+            autoReplies && autoReplies.count > 0
+              ? "Prova real: muse_auto_replied_at gravado em chamado."
+              : "Bloqueio exato: destrave do lote 5 (migração + Edge Function republicada + respondedor ligado) ainda sem prova em chamado."),
           agent("rascunhista", "Rascunhista",
             "Prepara rascunho de resposta por regras para você revisar e enviar.",
             !tickets ? "unverified" : drafts.length ? "working" : "ready",
@@ -176,7 +186,7 @@
               : "Sem demanda: nenhum rascunho aguardando revisão.",
             null,
             "Trava: nunca envia; o envio é sempre seu.",
-            "Rascunho escrito pelo Muse está bloqueado: a fila Muse retorna 401.")
+            drafts.length ? "Rascunho do Muse já chegou pela fila; aprovar registra, enviar é você." : "Rascunho escrito pelo Muse depende do destrave da fila (lote 5: segredo alinhado).")
         ]
       },
       {
@@ -538,6 +548,11 @@
     const quoteItems = Array.isArray(input.quoteItems) ? input.quoteItems : null;
     const payments = Array.isArray(input.payments) ? input.payments : null;
     const siteContent = Array.isArray(input.siteContent) ? input.siteContent : null;
+    // Lote 5: autoReplies null = coluna/migração não verificada nesta
+    // leitura; count>0 é a única prova de auto-resposta já enviada.
+    const autoReplies = input.autoReplies && typeof input.autoReplies === "object"
+      ? input.autoReplies : null;
+    const lastAutoReply = autoReplies ? time(autoReplies.latestAt) : null;
     const declaredRows = Array.isArray(input.declaredRows) ? input.declaredRows : null;
     const evidenceRows = Array.isArray(input.evidenceRows) ? input.evidenceRows : null;
 

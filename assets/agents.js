@@ -384,7 +384,7 @@
     try {
       const [tickets, quotes, summary, appointments, reports, tasks, declaredRows, evidenceRows,
         quoteItems, payments, siteContent,
-        settingsProbe, decisionsProbe, activityProbe] =
+        settingsProbe, decisionsProbe, activityProbe, autoReplyProbe] =
         await Promise.all([
           probe(client.from("support_tickets")
             .select("id,reference,subject,status,created_at,updated_at,muse_escalate,muse_urgency,muse_type,muse_triaged_at,muse_draft")
@@ -419,7 +419,13 @@
             .eq("status", "pending").order("created_at", { ascending: true }).limit(100)),
           probe(client.from("agent_activity")
             .select("id,agent_key,action,summary,created_at")
-            .order("id", { ascending: false }).limit(50))
+            .order("id", { ascending: false }).limit(50)),
+          // Lote 5: prova de auto-resposta real. Sonda separada porque a
+          // coluna só existe após muse_auto_reply_v1; ausente vira null e
+          // o Respondedor segue "bloqueado", sem derrubar os chamados.
+          probe(client.from("support_tickets")
+            .select("id,muse_auto_replied_at").not("muse_auto_replied_at", "is", null)
+            .order("muse_auto_replied_at", { ascending: false }).limit(100))
         ]);
       if (!valid()) return;
       const marker = rows => Array.isArray(rows)
@@ -444,7 +450,10 @@
         .some(item => item.state === "missing");
       render(model.derive({
         ...routineInput, now,
-        declaredPayments: marker(declaredRows.data), evidence: marker(evidenceRows.data)
+        declaredPayments: marker(declaredRows.data), evidence: marker(evidenceRows.data),
+        autoReplies: Array.isArray(autoReplyProbe.data)
+          ? { count: autoReplyProbe.data.length, latestAt: autoReplyProbe.data[0]?.muse_auto_replied_at || null }
+          : null
       }), "Leitura às " +
         new Date(now).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) +
         " · até 100 chamados e 100 propostas acessíveis." +
