@@ -616,3 +616,24 @@ html[data-theme] body.workspace-mode #ops-tickets{
 html[data-theme] body.workspace-mode #ops-tickets :is(button,input,select,textarea){
  font-family:"Noto Sans","Segoe UI","DejaVu Sans",Arial,sans-serif;
 }
+
+/* Lote 5 técnico operação: risco/SLA e estados com cor consistente. */
+.ticket-risk-badge{display:inline-flex;padding:3px 7px;border-radius:999px;
+  font-size:11px;font-weight:800;border:1px solid currentColor;white-space:normal}
+.ticket-risk-badge.risk-0{color:#9b2c1f;background:rgba(214,69,46,.12)}
+.ticket-risk-badge.risk-1{color:#8a5a00;background:rgba(240,180,41,.16)}
+.ticket-risk-badge.risk-2{color:#8a5a00;background:rgba(240,180,41,.10)}
+.ticket-risk-badge.risk-3{color:#6b3fa0;background:rgba(146,114,217,.14)}
+.ticket-risk-badge.risk-5{color:var(--px-muted,#5b6b7c);background:rgba(128,139,150,.12)}
+html[data-theme="dark"] .ticket-risk-badge.risk-0{color:#ffb4a2}
+html[data-theme="dark"] .ticket-risk-badge.risk-1,
+html[data-theme="dark"] .ticket-risk-badge.risk-2{color:#ffd98a}
+html[data-theme="dark"] .ticket-risk-badge.risk-3{color:#d3b8ff}
+.ops-badge.agenda-state-planned{color:#8a5a00;border-color:#d9a441}
+.ops-badge.agenda-state-confirmed{color:#17603b;border-color:#4da36f}
+.ops-badge.agenda-state-done{color:#33526e;border-color:#7d99b5}
+.ops-badge.agenda-state-cancelled{color:#9b2c1f;border-color:#d98a7d}
+html[data-theme="dark"] .ops-badge.agenda-state-planned{color:#ffd98a}
+html[data-theme="dark"] .ops-badge.agenda-state-confirmed{color:#9fe3b6}
+html[data-theme="dark"] .ops-badge.agenda-state-done{color:#b9d4f1}
+html[data-theme="dark"] .ops-badge.agenda-state-cancelled{color:#ffb4a2}

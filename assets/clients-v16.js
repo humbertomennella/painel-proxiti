@@ -2,13 +2,16 @@
 "use strict";
 const root=document.getElementById("ops-clients");if(!root)return;
 const el=id=>document.getElementById(id);
-const state={client:null,uid:null,epoch:0,clients:[],tickets:[],audit:[],selected:null,loading:false};
+const state={client:null,uid:null,epoch:0,clients:[],tickets:[],audit:[],selected:null,loading:false,loaded:false,loadFailed:false};
 const session=()=>window.PROXITI_ACTIVE_SESSION||null;
 const admin=()=>session()?.profile?.role==="administrator"&&session()?.profile?.status==="active";
 const valid=(client,uid,epoch)=>admin()&&state.client===client&&state.uid===uid&&state.epoch===epoch;
 const text=(v,fallback="")=>String(v??fallback);
 const fmtDate=v=>v?new Date(v).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"—";
-const money=v=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(Number(v||0)/100);
+const money=v=>v===null||v===undefined||v===""||!Number.isFinite(Number(v))?"—":
+ new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(Number(v)/100);
+const ticketStatus={new:"Aberto",triage:"Em triagem",in_progress:"Em atendimento",
+ waiting_customer:"Aguardando cliente",resolved:"Resolvido",closed:"Encerrado"};
 function make(tag,value,cls){const n=document.createElement(tag);if(value!==undefined&&value!==null)n.textContent=String(value);if(cls)n.className=cls;return n;}
 function read(result){if(result?.error)throw result.error;return result?.data;}
 function message(msg,error=false){const n=el("clients-status");n.textContent=msg;n.dataset.state=error?"error":"ready";}
@@ -24,7 +27,7 @@ function setOptions(select,rows,placeholder,label){
  if([...select.options].some(o=>o.value===old))select.value=old;
 }
 function clearAdmin(){
- state.epoch++;state.client=null;state.uid=null;state.clients=[];state.tickets=[];state.audit=[];state.selected=null;
+ state.epoch++;state.client=null;state.uid=null;state.clients=[];state.tickets=[];state.audit=[];state.selected=null;state.loaded=false;state.loadFailed=false;
  el("clients-v16-admin").hidden=true;el("clients-list").hidden=false;el("clients-v16-detail").hidden=true;
  el("clients-v16-list").replaceChildren();el("clients-v16-tickets").replaceChildren();el("clients-v16-audit").replaceChildren();
  resetForm();
@@ -37,7 +40,13 @@ function searchRows(){
  return rows;
 }
 function renderRegistry(){
- const host=el("clients-v16-list");host.replaceChildren();
+ const host=el("clients-v16-list");
+ // Busca durante a carga nunca sobrescreve "carregando/não verificado" com 0.
+ if(!state.loaded){el("clients-v16-count").textContent=
+   state.loadFailed?"não verificado":"carregando…";
+  el("clients-v16-search-status").textContent=state.loadFailed?
+   "Não verificado — nenhum zero é afirmado.":"Consultando clientes…";return;}
+ host.replaceChildren();
  const rows=searchRows();el("clients-v16-count").textContent=state.clients.length+" "+(state.clients.length===1?"cliente":"clientes");
  if(!rows.length){host.append(make("p",state.clients.length?"Nenhum cliente corresponde à pesquisa.":"Nenhum cliente cadastrado. Cadastre somente quando houver necessidade operacional.","clients-v16-empty"));return;}
  for(const c of rows){
@@ -79,14 +88,18 @@ async function openDetail(id){
   const data=await read(await client.rpc("proxiti_client_summary",{p_client:id}));
   if(!valid(client,uid,epoch)||state.selected!==id)return;
   summary.replaceChildren();
-  const metrics=[["Chamados vinculados",data.tickets],["Chamados abertos",data.open_tickets],["Orçamentos",data.quotes],["Propostas aceitas",money(data.accepted_cents)],["Recebido líquido registrado",money(data.received_cents)]];
+  const count=v=>v===null||v===undefined||!Number.isFinite(Number(v))?"—":Number(v);
+  const metrics=[["Chamados vinculados",count(data.tickets)],["Chamados abertos",count(data.open_tickets)],["Orçamentos",count(data.quotes)],["Propostas aceitas",money(data.accepted_cents)],["Recebido líquido registrado",money(data.received_cents)]];
   for(const [label,value] of metrics){const a=make("article");a.append(make("span",label),make("strong",value));summary.append(a);}
   const ticketsHost=el("clients-v16-tickets");ticketsHost.replaceChildren();
   const linked=state.tickets.filter(t=>t.client_id===id);
   if(!linked.length)ticketsHost.append(make("p","Nenhum chamado vinculado.","clients-v16-empty"));
   for(const t of linked){
    const card=make("article",null,"clients-v16-mini");
-   card.append(make("strong","#"+t.reference+" · "+t.subject),make("small",t.status+" · "+fmtDate(t.created_at)));
+   const pill=make("span",ticketStatus[t.status]||"Situação desconhecida",
+    "ticket-status-pill status-"+t.status);
+   card.append(make("strong","#"+t.reference+" · "+t.subject),pill,
+    make("small",fmtDate(t.created_at)));
    const actions=make("div",null,"clients-v16-actions");
    const open=make("button","Abrir em Chamados","secondary");open.type="button";open.addEventListener("click",()=>{
     el("ticket-search").value=String(t.reference);el("ticket-search").dispatchEvent(new Event("input",{bubbles:true}));
@@ -104,7 +117,7 @@ async function openDetail(id){
 }
 async function load(){
  const s=session();if(!admin()){el("clients-v16-admin").hidden=true;el("clients-list").hidden=false;return;}
- const client=s.client,uid=s.user.id,epoch=++state.epoch;state.client=client;state.uid=uid;state.loading=true;
+ const client=s.client,uid=s.user.id,epoch=++state.epoch;state.client=client;state.uid=uid;state.loading=true;state.loadFailed=false;
  el("clients-v16-admin").hidden=false;el("clients-list").hidden=true;message("Consultando cadastro consolidado…");
  el("clients-v16-count").textContent="carregando…";
  el("clients-v16-search-status").textContent="Consultando clientes…";
@@ -117,11 +130,12 @@ async function load(){
    read(await client.from("client_profile_audit").select("id,client_id,action,created_at").order("id",{ascending:false}).limit(1000))
   ]);
   if(!valid(client,uid,epoch))return;
-  state.clients=clients||[];state.tickets=tickets||[];state.audit=audit||[];
+  state.clients=clients||[];state.tickets=tickets||[];state.audit=audit||[];state.loaded=true;
   renderRegistry();renderLinkChoices();message("Cadastro atualizado. Vincule chamados somente após confirmar a identidade do cliente.");
   if(state.selected&&state.clients.some(c=>c.id===state.selected))void openDetail(state.selected);
  }catch(error){
-  if(valid(client,uid,epoch)){message("Cadastro de clientes não verificado — falha de leitura: "+error.message,true);
+  if(valid(client,uid,epoch)){state.loaded=false;state.loadFailed=true;
+   message("Cadastro de clientes não verificado — falha de leitura: "+error.message,true);
    el("clients-v16-count").textContent="não verificado";
    el("clients-v16-search-status").textContent="Não verificado — nenhum zero é afirmado.";
    el("clients-v16-list").replaceChildren(make("p","Não foi possível carregar o cadastro administrativo. Nenhum zero é afirmado; use Atualizar cadastro.","clients-v16-empty"));}

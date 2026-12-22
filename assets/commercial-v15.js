@@ -24,6 +24,11 @@ const ok=(client=state.client,uid=state.uid,epoch=state.epoch)=>
  !!client&&client===active()?.client&&uid===active()?.user?.id&&epoch===state.epoch&&admin();
 const make=(tag,text="",cls="")=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n;};
 const money=value=>core.asMoney(Number(value||0));
+// Campo ausente/inválido nunca vira R$ 0: mostra — (não verificado).
+const moneyOrDash=value=>value===null||value===undefined||value===""||
+ !Number.isFinite(Number(value))?"—":money(value);
+const isTestTicket=t=>/\bteste\b/i.test(String(t?.subject||""))||
+ /teste\s*[—-]\s*ignorar/i.test(String(t?.customer_name||""));
 const timestamp=value=>value?new Date(value).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"—";
 const shortDate=value=>value?new Date(value+"T12:00:00").toLocaleDateString("pt-BR"):"—";
 const read=promise=>Promise.resolve(promise).then(r=>{if(r.error)throw Error(r.error.message);return r.data;});
@@ -60,6 +65,7 @@ function clear(){
  el("commercial-transition-form").reset();el("commercial-payment-form").reset();
  el("commercial-payout-form").reset();
  el("commercial-actions-queue").replaceChildren();
+ el("commercial-contact-queue").replaceChildren();
  el("commercial-actions-count").textContent="Acesso restrito";
  el("commercial-services-list").replaceChildren();el("commercial-items").replaceChildren();
  el("commercial-payments-list").replaceChildren();el("commercial-payouts-list").replaceChildren();
@@ -144,6 +150,7 @@ function renderActionQueue(){
  const host=el("commercial-actions-queue");host.replaceChildren();
  if(!admin()){
    el("commercial-actions-count").textContent="Acesso restrito";
+   el("commercial-contact-queue").replaceChildren();
    return;
  }
  const today=new Date().toISOString().slice(0,10);
@@ -158,6 +165,7 @@ function renderActionQueue(){
    " entre "+state.quotes.length+" propostas carregadas";
  if(!candidates.length){
    host.append(empty("Nenhuma proposta em rascunho, aguardando resposta ou aceita entre as carregadas."));
+   renderContactQueue(candidates);
    return;
  }
  for(const quote of candidates.slice(0,6)){
@@ -176,7 +184,8 @@ function renderActionQueue(){
      "Próxima ação: revisar itens/preço vigente e emitir, ou descartar o rascunho.":
      "Sem próxima ação definida nos dados carregados (não há vencimento/recorrência cadastrados): abra a proposta para conferir saldo recebido e execução.";
    card.append(make("strong","Proposta #"+quote.reference+
-     " · Chamado #"+(ticket?.reference??"—")),
+     " · Chamado #"+(ticket?.reference??"—")+
+     (ticket?.customer_name?" · "+ticket.customer_name:"")),
      make("span",label),
      make("small","Validade: "+shortDate(quote.valid_until)+
        " · Situação: "+(name[quote.status]||quote.status)),
@@ -196,6 +205,52 @@ function renderActionQueue(){
  if(state.hasMore)host.append(make("p",
    "Existem mais propostas no histórico. Use Carregar mais para ampliar esta visão; os totais acima não abrangem páginas não carregadas.",
    "commercial-empty"));
+ renderContactQueue(candidates);
+}
+function renderContactQueue(candidates){
+ const host=el("commercial-contact-queue");host.replaceChildren();
+ if(!admin())return;
+ const byContact=new Map();
+ const ensure=name=>{
+   const key=String(name||"Contato sem nome informado").trim()||"Contato sem nome informado";
+   if(!byContact.has(key))byContact.set(key,{name:key,tickets:[],quotes:[]});
+   return byContact.get(key);};
+ for(const ticket of state.tickets){
+   if(isTestTicket(ticket)||["resolved","closed"].includes(ticket.status))continue;
+   ensure(ticket.customer_name).tickets.push(ticket);}
+ for(const quote of candidates){
+   const ticket=state.tickets.find(t=>t.id===quote.ticket_id);
+   if(ticket&&isTestTicket(ticket))continue;
+   ensure(ticket?.customer_name).quotes.push(quote);}
+ const rows=[...byContact.values()].sort((a,b)=>
+   Number(b.quotes.some(q=>q.expired))-Number(a.quotes.some(q=>q.expired))||
+   b.quotes.length-a.quotes.length||a.name.localeCompare(b.name,"pt-BR"));
+ if(!rows.length){host.append(empty(
+   "Nenhum contato com chamado aberto ou proposta acionável entre os registros carregados."));return;}
+ for(const contact of rows.slice(0,6)){
+   const card=make("article","","commercial-action-item");
+   const expired=contact.quotes.find(q=>q.expired);
+   const issued=contact.quotes.find(q=>q.status==="issued");
+   const draft=contact.quotes.find(q=>q.status==="draft");
+   const accepted=contact.quotes.find(q=>q.status==="accepted");
+   const next=expired?
+     "Próxima ação: follow-up ou encerramento da proposta #"+expired.reference+
+       " (validade encerrada sem resposta).":
+     issued?"Próxima ação: aguardar resposta da proposta #"+issued.reference+
+       " até a validade; sem retorno, follow-up aprovado por você.":
+     draft?"Próxima ação: revisar e emitir (ou descartar) o rascunho #"+draft.reference+".":
+     accepted?"Sem próxima ação definida nos dados carregados para a proposta aceita #"+
+       accepted.reference+" (sem vencimento/recorrência): conferir saldo e execução.":
+     "Sem proposta carregada para este contato: próxima ação é concluir a triagem do chamado aberto e decidir se cabe proposta nos preços vigentes.";
+   card.append(make("strong",contact.name),
+     make("small",contact.tickets.length+" chamado(s) aberto(s) · "+
+       contact.quotes.length+" proposta(s) acionável(is) carregada(s)"),
+     make("small",next));
+   host.append(card);
+ }
+ if(rows.length>6)host.append(make("p",
+   "Mostrando seis contatos; os demais estão nos chamados/propostas carregados.",
+   "commercial-empty"));
 }
 function renderQuotes(){
  const select=el("commercial-quotes"),old=state.selected||select.value;
@@ -208,17 +263,19 @@ function renderQuotes(){
  renderActionQueue();
 }
 function renderSummary(data){
+ const count=data?.quotes===null||data?.quotes===undefined||
+   !Number.isFinite(Number(data.quotes))?"—":String(Number(data.quotes));
  const pairs=[
- ["commercial-kpi-quotes",String(data.quotes??0)],
- ["commercial-kpi-approved",money(data.accepted_cents)],
- ["commercial-kpi-received",money(data.received_cents)],
- ["commercial-kpi-planned",money(data.payout_planned_cents)],
- ["commercial-kpi-paid",money(data.payout_recorded_cents)]];
+ ["commercial-kpi-quotes",count],
+ ["commercial-kpi-approved",moneyOrDash(data?.accepted_cents)],
+ ["commercial-kpi-received",moneyOrDash(data?.received_cents)],
+ ["commercial-kpi-planned",moneyOrDash(data?.payout_planned_cents)],
+ ["commercial-kpi-paid",moneyOrDash(data?.payout_recorded_cents)]];
  for(const [id,value] of pairs)el(id).textContent=value;
- for(const [id,value] of [["reports-commercial-approved",money(data.accepted_cents)],
-   ["reports-commercial-received",money(data.received_cents)],
-   ["reports-commercial-planned",money(data.payout_planned_cents)],
-   ["reports-commercial-paid",money(data.payout_recorded_cents)]])el(id).textContent=value;
+ for(const [id,value] of [["reports-commercial-approved",moneyOrDash(data?.accepted_cents)],
+   ["reports-commercial-received",moneyOrDash(data?.received_cents)],
+   ["reports-commercial-planned",moneyOrDash(data?.payout_planned_cents)],
+   ["reports-commercial-paid",moneyOrDash(data?.payout_recorded_cents)]])el(id).textContent=value;
  el("reports-commercial-status").textContent=
    "Resumo financeiro consultado no servidor. Valores registrados manualmente.";
 }
@@ -249,8 +306,10 @@ async function refresh({keepDetail=true}={}){
      for(const id of ["commercial-kpi-quotes","commercial-kpi-approved","commercial-kpi-received",
        "commercial-kpi-planned","commercial-kpi-paid"])el(id).textContent="—";
      el("commercial-actions-count").textContent="não verificado";
-     if(!state.quotes.length)el("commercial-actions-queue").replaceChildren(
+     if(!state.quotes.length){el("commercial-actions-queue").replaceChildren(
        empty("Próximas ações não verificadas — a leitura falhou; não conclua que há zero contatos/propostas."));
+       el("commercial-contact-queue").replaceChildren(
+       empty("Próxima ação por contato não verificada — a leitura falhou; nenhum zero é afirmado."));}
      el("commercial-services-count").textContent=state.services.length?
        el("commercial-services-count").textContent:"não verificado";
      el("reports-commercial-status").textContent=

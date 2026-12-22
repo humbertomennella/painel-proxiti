@@ -1269,12 +1269,41 @@
     if (text && !/^a[çc][ãa]o registrada\.?$/i.test(text)) return text;
     return label || text || "Registro sem descrição derivável";
   }
-  function normalizeActivity(rows) {
+  // Objeto/cliente/resultado/evidência quando derivável da origem carregada;
+  // sem origem resolvível, declara a ausência — nunca inventa cliente.
+  function activityObject(row, context = {}) {
+    const tickets = Array.isArray(context.tickets) ? context.tickets : [];
+    const quotes = Array.isArray(context.quotes) ? context.quotes : [];
+    if (row.source_type === "ticket" && row.source_id) {
+      const ticket = tickets.find(t => t.id === row.source_id);
+      return ticket
+        ? "Chamado #" + (ticket.reference ?? "?") +
+          (ticket.customer_name ? " · cliente " + ticket.customer_name : "") +
+          (ticket.subject ? " · " + ticket.subject : "")
+        : "Chamado de origem fora dos registros carregados";
+    }
+    if (row.source_type === "quote" && row.source_id) {
+      const quote = quotes.find(q => q.id === row.source_id);
+      if (!quote) return "Proposta de origem fora dos registros carregados";
+      const ticket = tickets.find(t => t.id === quote.ticket_id);
+      return "Proposta #" + (quote.reference ?? "?") +
+        (ticket ? " · chamado #" + (ticket.reference ?? "?") +
+          (ticket.customer_name ? " · cliente " + ticket.customer_name : "") : "");
+    }
+    if (row.source_type === "customer" && row.source_id)
+      return "Cadastro de cliente (detalhe na área Clientes)";
+    if (row.decision_id) return "Item da fila de decisões";
+    return "Sem objeto vinculado registrado";
+  }
+  function normalizeActivity(rows, context = {}) {
     if (!Array.isArray(rows)) return null;
     return rows.filter(row => row && (row.summary || row.action)).map(row => ({
       id: row.id, agentKey: row.agent_key, action: String(row.action || ""),
       actionLabel: ACTION_LABELS[row.action] || "",
-      summary: describeActivity(row.action, row.summary), at: time(row.created_at)
+      summary: describeActivity(row.action, row.summary),
+      object: activityObject(row, context),
+      sourceType: row.source_type || "none", sourceId: row.source_id || null,
+      at: time(row.created_at)
     })).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
   }
 
@@ -1289,7 +1318,7 @@
   const api = Object.freeze({
     derive, deriveRoutines, businessDeadline, LABELS, KIND_LABELS, honestyFlags,
     deriveDecisions, classifyBackendError, backendStateText, isTestTicket,
-    describeActivity, normalizeSettings, normalizeDecisions,
+    describeActivity, activityObject, normalizeSettings, normalizeDecisions,
     normalizeActivity, catalog
   });
   if (typeof window !== "undefined") window.PROXITI_AGENTS_MODEL = api;

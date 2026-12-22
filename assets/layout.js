@@ -122,6 +122,11 @@ document.addEventListener("proxiti-session-ended",reset);
 document.addEventListener("proxiti-navigation-updated",()=>{if(ready)requestAnimationFrame(syncNav)});
 if(window.PROXITI_ACTIVE_SESSION)activate();
 const badge=el("ticket-badge"),sideBadge=el("side-ticket-badge");
-const observer=new MutationObserver(()=>{sideBadge.textContent=badge.textContent.trim()});
-observer.observe(badge,{characterData:true,subtree:true,childList:true});
+// Mesmo contador, mesmo estado: badge oculto na aba é badge vazio na sidebar
+// (nunca "0" visível de um lado e oculto do outro).
+const syncSideBadge=()=>{sideBadge.textContent=badge.hidden?"":badge.textContent.trim()};
+const observer=new MutationObserver(syncSideBadge);
+observer.observe(badge,{characterData:true,subtree:true,childList:true,
+  attributes:true,attributeFilter:["hidden"]});
+syncSideBadge();
 })();
