@@ -147,6 +147,71 @@
     }
   }
 
+  // ---- Lote 4: rotinas reais derivadas a cada leitura ----
+  // Saída útil sem persistir e sem enviar: lista acionável, checklist
+  // preenchido e rascunho estruturado para copiar. Aprovar/enviar
+  // continua item a item, na tela de origem.
+  function renderRoutines(routines) {
+    const host = el("agents-routines");
+    host.replaceChildren();
+    for (const item of routines || []) {
+      const card = make("details", "", "agents-routine");
+      if (item.state === "working") card.open = true;
+      const head = make("summary", "", "agents-routine-head");
+      head.append(make("strong", item.title),
+        make("span", item.stateLabel, "agents-chip agents-state-" + item.state));
+      card.append(head, make("p", item.headline, "agents-pending"),
+        make("p", agentName(item.agentKey) + " · rotina derivada dos registros, refeita a cada leitura",
+          "agents-last"));
+      if (item.lines.length) {
+        const list = make("ul", "", "agents-routine-lines");
+        for (const entry of item.lines) {
+          const row = make("li", "", "agents-routine-line agents-sev-" + entry.severity);
+          if (entry.view) {
+            const button = make("button", entry.text, "agents-routine-link");
+            button.type = "button";
+            button.title = "Abrir a tela de origem";
+            button.addEventListener("click", () => window.PROXITI_OPEN_VIEW?.(entry.view));
+            row.append(button);
+          } else row.append(make("span", entry.text));
+          list.append(row);
+        }
+        card.append(list);
+      }
+      if (item.checklist) {
+        const list = make("ul", "", "agents-checklist");
+        for (const check of item.checklist) {
+          const mark = check.ok === null ? "Não verificado" : check.ok ? "OK" : "Atenção";
+          const row = make("li", "", "agents-check agents-check-" +
+            (check.ok === null ? "unknown" : check.ok ? "ok" : "bad"));
+          row.append(make("span", mark, "agents-check-mark"),
+            make("span", check.label + (check.detail ? " — " + check.detail : "")));
+          list.append(row);
+        }
+        card.append(list);
+      }
+      if (item.draft) {
+        card.append(make("p", item.draftLabel || "Rascunho estruturado", "agents-draft-label"),
+          make("pre", item.draft, "agents-draft"));
+        const copy = make("button", "Copiar rascunho", "secondary");
+        copy.type = "button";
+        copy.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(item.draft);
+            feedback("Rascunho copiado. Nada foi enviado: revise e envie por você, item a item.");
+          } catch {
+            feedback("Não foi possível copiar automaticamente; selecione o texto do rascunho manualmente.");
+          }
+        });
+        const actions = make("div", "", "agents-actions");
+        actions.append(copy);
+        card.append(actions);
+      }
+      if (item.note) card.append(make("p", item.note, "agents-note"));
+      host.append(card);
+    }
+  }
+
   // ---- Controle real: pausa geral + liga/desliga por agente ----
   function renderControl(settings, settingsState) {
     const host = el("agents-control");
@@ -259,6 +324,7 @@
       summary.append(item);
     }
     renderDecisions(extra.derived, extra.tableItems, extra.decisionsState);
+    renderRoutines(extra.routines);
     const settings = renderControl(extra.settings, extra.settingsState);
     renderHistory(extra.activity, extra.activityState);
     const host = el("agents-departments");
@@ -293,7 +359,8 @@
   }
 
   const idleExtra = state => ({
-    derived: [], tableItems: null, decisionsState: state,
+    derived: [], routines: model.deriveRoutines({ now: Date.now() }),
+    tableItems: null, decisionsState: state,
     settings: null, settingsState: state, activity: null, activityState: state
   });
 
@@ -316,27 +383,35 @@
     el("agents-status").textContent = "Lendo chamados, propostas, fila e controle…";
     try {
       const [tickets, quotes, summary, appointments, reports, tasks, declaredRows, evidenceRows,
+        quoteItems, payments, siteContent,
         settingsProbe, decisionsProbe, activityProbe] =
         await Promise.all([
           probe(client.from("support_tickets")
-            .select("id,reference,subject,status,created_at,updated_at,muse_escalate,muse_urgency,muse_triaged_at,muse_draft")
+            .select("id,reference,subject,status,created_at,updated_at,muse_escalate,muse_urgency,muse_type,muse_triaged_at,muse_draft")
             .order("created_at", { ascending: false }).limit(100)),
           probe(client.from("commercial_quotes")
-            .select("id,reference,ticket_id,status,valid_until,created_at")
+            .select("id,reference,ticket_id,status,valid_until,client_notes,issued_at,accepted_at,created_at,updated_at")
             .order("created_at", { ascending: false }).limit(100)),
           probe(client.rpc("proxiti_commercial_summary")),
           probe(client.from("ticket_appointments")
             .select("id,status,starts_at").order("starts_at", { ascending: true }).limit(100)),
           probe(client.from("ticket_reports")
-            .select("id,finalized,created_at").order("created_at", { ascending: false }).limit(100)),
+            .select("id,ticket_id,version,finalized,created_at").order("created_at", { ascending: false }).limit(100)),
           probe(client.from("ticket_tasks")
-            .select("id,state,updated_at").order("updated_at", { ascending: false }).limit(500)),
+            .select("id,ticket_id,state,updated_at").order("updated_at", { ascending: false }).limit(500)),
           probe(client.from("support_messages")
             .select("id,ticket_id,created_at").ilike("body", "%[pagamento-declarado:%")
             .order("created_at", { ascending: false }).limit(100)),
           probe(client.from("support_messages")
-            .select("id,created_at").ilike("body", "%[evidencia:%")
+            .select("id,ticket_id,created_at").ilike("body", "%[evidencia:%")
             .order("created_at", { ascending: false }).limit(100)),
+          probe(client.from("commercial_quote_items")
+            .select("quote_id,quantity,unit_price_cents").limit(500)),
+          probe(client.from("commercial_payments")
+            .select("quote_id,kind,amount_cents,occurred_at")
+            .order("occurred_at", { ascending: false }).limit(500)),
+          probe(client.from("site_content")
+            .select("content_key,label,value,is_published").order("content_key").limit(50)),
           probe(client.from("agent_settings")
             .select("agent_key,enabled,paused_reason,updated_at").limit(100)),
           probe(client.from("agent_decisions")
@@ -352,14 +427,23 @@
       const failed = [
         ["chamados", tickets], ["propostas", quotes], ["resumo comercial", summary],
         ["agenda", appointments], ["relatórios", reports], ["etapas", tasks],
-        ["pagamentos declarados", declaredRows], ["evidências", evidenceRows]
+        ["pagamentos declarados", declaredRows], ["evidências", evidenceRows],
+        ["itens de proposta", quoteItems], ["pagamentos registrados", payments],
+        ["blocos do site", siteContent]
       ].filter(([, value]) => value.data === null).map(([name]) => name);
+      const routineInput = {
+        now: Date.now(), tickets: tickets.data, quotes: quotes.data,
+        summary: summary.data, appointments: appointments.data,
+        reports: reports.data, tasks: tasks.data,
+        quoteItems: quoteItems.data, payments: payments.data,
+        siteContent: siteContent.data,
+        declaredRows: declaredRows.data, evidenceRows: evidenceRows.data
+      };
       const now = Date.now();
       const backendMissing = [settingsProbe, decisionsProbe, activityProbe]
         .some(item => item.state === "missing");
       render(model.derive({
-        now, tickets: tickets.data, quotes: quotes.data, summary: summary.data,
-        appointments: appointments.data, reports: reports.data, tasks: tasks.data,
+        ...routineInput, now,
         declaredPayments: marker(declaredRows.data), evidence: marker(evidenceRows.data)
       }), "Leitura às " +
         new Date(now).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) +
@@ -374,6 +458,7 @@
         derived: model.deriveDecisions({
           now, tickets: tickets.data, quotes: quotes.data, declaredRows: declaredRows.data
         }),
+        routines: model.deriveRoutines({ ...routineInput, now }),
         tableItems: model.normalizeDecisions(decisionsProbe.data),
         decisionsState: decisionsProbe.state,
         settings: model.normalizeSettings(settingsProbe.data),

@@ -20,6 +20,25 @@
   const stamp = ms => ms === null ? "sem registro ainda" :
     new Date(ms).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
   const plural = (count, one, many) => count + " " + (count === 1 ? one : many);
+  // Lote 4: prazo da triagem gratuita = 2 dias úteis (seg–sex; feriado não
+  // é conhecido aqui e isso é declarado na saída, nunca fingido).
+  const endOfDay = ms => { const d = new Date(ms); d.setHours(23, 59, 59, 999); return d.getTime(); };
+  function businessDeadline(ms, businessDays) {
+    if (ms === null) return null;
+    const d = new Date(ms); d.setHours(12, 0, 0, 0);
+    let left = businessDays;
+    while (left > 0) {
+      d.setDate(d.getDate() + 1);
+      if (d.getDay() !== 0 && d.getDay() !== 6) left--;
+    }
+    return endOfDay(d.getTime());
+  }
+  const dateOnly = ms => ms === null ? "" :
+    new Date(ms).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  const daysSince = (now, ms) => ms === null ? null :
+    Math.max(0, Math.floor((now - ms) / 86400000));
+  // Preços vigentes da oferta (centavos) + estação extra do mensal.
+  const CURRENT_PRICES = [14900, 24900, 9900, 3000];
 
   function derive(input = {}) {
     const now = Number(input.now) || Date.now();
@@ -32,6 +51,9 @@
     const declared = input.declaredPayments && typeof input.declaredPayments === "object"
       ? input.declaredPayments : null;
     const evidence = input.evidence && typeof input.evidence === "object" ? input.evidence : null;
+    const quoteItems = Array.isArray(input.quoteItems) ? input.quoteItems : null;
+    const payments = Array.isArray(input.payments) ? input.payments : null;
+    const siteContent = Array.isArray(input.siteContent) ? input.siteContent : null;
 
     const open = tickets ? tickets.filter(t => OPEN.includes(t.status)) : [];
     const triageQueue = open.filter(t =>
@@ -74,6 +96,45 @@
     const pendingTasks = tasks ? tasks.filter(t => t.state === "pending").length : null;
     const declaredCount = declared ? Number(declared.count) || 0 : null;
     const evidenceCount = evidence ? Number(evidence.count) || 0 : null;
+    // Lote 4: sinais das rotinas para o estado honesto de cada agente.
+    const triageDeadlineRisk = open.filter(t => ["new", "triage"].includes(t.status) &&
+      businessDeadline(time(t.created_at), 2) !== null &&
+      businessDeadline(time(t.created_at), 2) <= now + 86400000);
+    const finalizedTicketIds = new Set((reports || [])
+      .filter(r => r.finalized && r.ticket_id).map(r => r.ticket_id));
+    const miniMapPending = open.filter(t => ["new", "triage"].includes(t.status) &&
+      !finalizedTicketIds.has(t.id));
+    const siteFlags = siteContent ? siteContent.filter(row => row.is_published !== false)
+      .flatMap(row => honestyFlags(row.value)) : null;
+    const honestyScan = [
+      ...drafts.map(t => t.muse_draft),
+      ...(quotes || []).filter(q => q.status === "draft").map(q => q.client_notes),
+      ...(siteContent || []).filter(row => row.is_published !== false).map(row => row.value)
+    ].filter(text => String(text || "").trim());
+    const honestyFlagCount = honestyScan
+      .reduce((sum, text) => sum + honestyFlags(text).length, 0);
+    const monthStart = new Date(now); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+    const receivedThisMonth = payments ? payments
+      .filter(p => (time(p.occurred_at) ?? 0) >= monthStart.getTime())
+      .reduce((sum, p) => sum + (p.kind === "refunded" ? -1 : 1) * (Number(p.amount_cents) || 0), 0)
+      : null;
+    const oldDraftQuotes = draftQuotes.filter(q =>
+      (daysSince(now, time(q.created_at)) ?? 0) > 7);
+    const cleanupCount = expiredQuotes.length + testTickets + oldDraftQuotes.length +
+      overdueAppointments.length;
+    const quoteBalance = quote => {
+      if (!quoteItems || !payments) return null;
+      const total = quoteItems.filter(i => i.quote_id === quote.id)
+        .reduce((sum, i) => sum + (Number(i.quantity) || 0) * (Number(i.unit_price_cents) || 0), 0);
+      const received = payments.filter(p => p.quote_id === quote.id)
+        .reduce((sum, p) => sum + (p.kind === "refunded" ? -1 : 1) * (Number(p.amount_cents) || 0), 0);
+      return { total, received, balance: total - received };
+    };
+    const acceptedWithBalance = quotes
+      ? quotes.filter(q => q.status === "accepted")
+          .map(q => ({ quote: q, ...quoteBalance(q) }))
+          .filter(row => row.balance !== null && row.balance > 0)
+      : [];
 
     const agent = (key, name, does, state, pending, lastMs, lock, note) => ({
       key, name, does, state, stateLabel: LABELS[state], pending,
@@ -135,13 +196,18 @@
             "Trava: nunca pede senha, código ou documento sensível.",
             "Bloqueio exato: o bucket privado ticket-evidence não existe; a evidência do cliente ainda não mora no chamado."),
           agent("montador", "Montador de mini-mapa/relatório",
-            "Monta o mini-mapa da triagem e o relatório do Raio-X para sua assinatura.",
-            !reports ? "unverified" : "ready",
-            !reports ? "Fonte de relatórios indisponível nesta leitura."
-              : reports.length
-                ? plural(reports.length, "relatório registrado", "relatórios registrados") +
-                  " (" + plural(finalizedReports, "finalizado", "finalizados") + ")."
-                : "Sem demanda registrada: nenhum relatório montado ainda.",
+            "Monta a estrutura do mini-mapa/relatório a partir do chamado para sua assinatura.",
+            !reports || !tickets ? "unverified" : miniMapPending.length ? "working" : "ready",
+            !reports || !tickets ? "Fonte de relatórios ou chamados indisponível nesta leitura."
+              : miniMapPending.length
+                ? plural(miniMapPending.length, "triagem sem relatório finalizado",
+                    "triagens sem relatório finalizado") +
+                  ": estrutura do mini-mapa pronta nas rotinas, faltando sua análise."
+                : reports.length
+                  ? "Sem triagem pendente. " +
+                    plural(reports.length, "relatório registrado", "relatórios registrados") +
+                    " (" + plural(finalizedReports, "finalizado", "finalizados") + ")."
+                  : "Sem demanda: nenhuma triagem aguardando mini-mapa.",
             lastReport,
             "Trava: não assina nem envia; relatório sai com sua aprovação e assinatura.",
             "Capacidade visível: até 3 triagens gratuitas por semana e teto de 6 mensais."),
@@ -199,9 +265,16 @@
         subtitle: "Site honesto, conteúdo do @proxi_ti e leitura de mercado com fonte.",
         agents: [
           agent("guardiao-site", "Guardião do Site",
-            "Confere se o site promete só o que pode ser entregue hoje.",
-            "ready",
-            "Sem medição de visitas: a RPC de analytics não existe, então nada é afirmado sobre tráfego.",
+            "Confere os blocos editáveis do site contra a oferta vigente, por regras.",
+            !siteContent ? "unverified" : siteFlags.length ? "working" : "ready",
+            !siteContent
+              ? "Blocos do site (site_content) não verificados nesta leitura."
+              : siteFlags.length
+                ? plural(siteFlags.length, "sinal de promessa fora da oferta nos blocos publicados",
+                    "sinais de promessa fora da oferta nos blocos publicados") +
+                  ": checklist nas rotinas."
+                : "Checklist rodou: nenhum sinal de promessa fora da oferta nos blocos publicados lidos. " +
+                  "Texto estático do site não é lido daqui; sem medição de visitas (RPC de analytics inexistente).",
             null,
             "Trava: correção só via PR aprovado; nunca promete sessão, R$ 500/mês ou diagnóstico de 20 min.",
             "Bloqueio da medição: RPC proxiti_pageview inexistente."),
@@ -238,7 +311,10 @@
               summary
                 ? "Aceito " + money(acceptedCents) + " · recebido registrado " +
                   money(receivedCents) + " · saldo sem recebimento registrado " +
-                  money(openBalanceCents) + "."
+                  money(openBalanceCents) +
+                  (acceptedWithBalance.length
+                    ? " em " + plural(acceptedWithBalance.length, "proposta aceita",
+                        "propostas aceitas") + " (detalhe por proposta nas rotinas)" : "") + "."
                 : "Resumo comercial indisponível nesta leitura."
             ].join(" "),
             declared ? time(declared.latestAt) : null,
@@ -259,8 +335,10 @@
             "Relata recebido, aceito em aberto e repasses dos registros existentes.",
             !summary ? "unverified" : "ready",
             !summary ? "Resumo comercial indisponível nesta leitura."
-              : "Recebido líquido registrado: " + money(receivedCents) +
-                " · aceito: " + money(acceptedCents) + ".",
+              : "Relato do mês montado nas rotinas. Recebido líquido registrado: " +
+                money(receivedCents) + " · aceito: " + money(acceptedCents) +
+                (receivedThisMonth === null ? "."
+                  : " · recebido líquido neste mês: " + money(receivedThisMonth) + "."),
             null,
             "Trava: registro manual; não é saldo bancário nem nota fiscal.",
             "CNPJ/nota antes da primeira venda continua pendência sua.")
@@ -278,12 +356,19 @@
             "Trava: nenhum aviso sai sem canal real configurado e testado.",
             "Bloqueio exato: sem provedor de e-mail configurado (Resend/Brevo), secrets e triggers pendentes."),
           agent("vigia-parado", "Vigia de parado",
-            "Sinaliza chamado aberto sem movimento há mais de 48 horas.",
-            !tickets ? "unverified" : stuck.length ? "working" : "ready",
-            !tickets ? noTickets : stuck.length
-              ? plural(stuck.length, "chamado parado há mais de 48 horas",
-                  "chamados parados há mais de 48 horas")
-              : "Sem demanda: nenhum chamado parado há mais de 48 horas.",
+            "Sinaliza prazo de triagem (2 dias úteis), chamado parado e espera longa.",
+            !tickets ? "unverified" : (stuck.length || triageDeadlineRisk.length) ? "working" : "ready",
+            !tickets ? noTickets : (stuck.length || triageDeadlineRisk.length)
+              ? [
+                  triageDeadlineRisk.length
+                    ? plural(triageDeadlineRisk.length,
+                        "triagem com prazo vencido ou vencendo em até 1 dia",
+                        "triagens com prazo vencido ou vencendo em até 1 dia") : "",
+                  stuck.length
+                    ? plural(stuck.length, "chamado parado há mais de 48 horas",
+                        "chamados parados há mais de 48 horas") : ""
+                ].filter(Boolean).join(" · ") + ": lista acionável nas rotinas."
+              : "Sem demanda: nenhuma triagem perto do prazo e nenhum chamado parado há mais de 48 horas.",
             null,
             "Trava: só sinaliza; não muda status nem responde pelo cliente.",
             ""),
@@ -310,17 +395,22 @@
             "Vencimento do cliente (antivírus, domínio, backup conferido) ainda não é cadastrável (lote 9)."),
           agent("faxina", "Faxina/saúde/LGPD",
             "Lista inconsistências contáveis para sua decisão, sem apagar nada.",
-            !tickets && !quotes ? "unverified"
-              : (expiredQuotes.length || testTickets) ? "working" : "ready",
+            !tickets && !quotes ? "unverified" : cleanupCount ? "working" : "ready",
             [
               quotes
                 ? plural(expiredQuotes.length, "proposta vencida sem resposta",
-                    "propostas vencidas sem resposta") + "."
+                    "propostas vencidas sem resposta") + " · " +
+                  plural(oldDraftQuotes.length, "rascunho de proposta parado há mais de 7 dias",
+                    "rascunhos de proposta parados há mais de 7 dias") + "."
                 : "Propostas não verificadas nesta leitura.",
               tickets
                 ? plural(testTickets, "chamado marcado como teste",
                     "chamados marcados como teste") + "."
-                : "Chamados não verificados nesta leitura."
+                : "Chamados não verificados nesta leitura.",
+              appointments
+                ? plural(overdueAppointments.length, "compromisso planejado já vencido",
+                    "compromissos planejados já vencidos") + "."
+                : "Agenda não verificada nesta leitura."
             ].join(" "),
             null,
             "Trava: só marca e lista; exclusão continua sendo sua, item a item.",
@@ -332,15 +422,18 @@
         subtitle: "Conferência do que sai e resumo do dia só com número derivado.",
         agents: [
           agent("guardiao-honestidade", "Guardião de honestidade",
-            "Relê rascunho, proposta e post antes da sua aprovação.",
-            !tickets && !quotes ? "unverified"
-              : (drafts.length || draftQuotes.length) ? "working" : "ready",
-            !tickets && !quotes ? "Fontes indisponíveis nesta leitura."
-              : (drafts.length || draftQuotes.length)
-                ? plural(drafts.length + draftQuotes.length,
-                    "item aguardando conferência antes de sair",
-                    "itens aguardando conferência antes de sair")
-                : "Sem demanda: nenhum rascunho ou proposta aguardando conferência.",
+            "Relê rascunho, proposta e bloco do site antes da sua aprovação, por regras.",
+            !tickets && !quotes && !siteContent ? "unverified"
+              : honestyFlagCount ? "working" : "ready",
+            !tickets && !quotes && !siteContent ? "Fontes indisponíveis nesta leitura."
+              : honestyFlagCount
+                ? plural(honestyFlagCount, "sinal de promessa fora da oferta",
+                    "sinais de promessa fora da oferta") + " em " +
+                  plural(honestyScan.length, "texto conferido", "textos conferidos") +
+                  ": detalhe nas rotinas, antes de qualquer envio."
+                : "Conferência rodou em " +
+                  plural(honestyScan.length, "texto", "textos") +
+                  " (rascunhos, propostas em rascunho e blocos do site): nenhum sinal fora da oferta.",
             null,
             "Trava: barra promessa de sessão, acesso remoto, R$ 500, 20 min, equipe, monitoramento 24h e piloto como pronto.",
             ""),
@@ -428,6 +521,465 @@
     return { departments, summaryLines: summaryLines.slice(0, 5), readAt: now };
   }
 
+  // ---- Lote 4: rotinas reais derivadas, sem SQL novo ----
+  // Cada rotina roda a cada leitura sobre dado real e produz saída útil:
+  // lista acionável, checklist preenchido ou rascunho estruturado para
+  // copiar e aprovar item a item. Nada envia, nada fecha preço, nada
+  // apaga, nada persiste: na próxima leitura ela deriva de novo.
+  // Fonte ausente (null) vira "não verificado", nunca zero inventado.
+  function deriveRoutines(input = {}) {
+    const now = Number(input.now) || Date.now();
+    const tickets = Array.isArray(input.tickets) ? input.tickets : null;
+    const quotes = Array.isArray(input.quotes) ? input.quotes : null;
+    const summary = input.summary && typeof input.summary === "object" ? input.summary : null;
+    const appointments = Array.isArray(input.appointments) ? input.appointments : null;
+    const reports = Array.isArray(input.reports) ? input.reports : null;
+    const tasks = Array.isArray(input.tasks) ? input.tasks : null;
+    const quoteItems = Array.isArray(input.quoteItems) ? input.quoteItems : null;
+    const payments = Array.isArray(input.payments) ? input.payments : null;
+    const siteContent = Array.isArray(input.siteContent) ? input.siteContent : null;
+    const declaredRows = Array.isArray(input.declaredRows) ? input.declaredRows : null;
+    const evidenceRows = Array.isArray(input.evidenceRows) ? input.evidenceRows : null;
+
+    const open = tickets ? tickets.filter(t => OPEN.includes(t.status)) : [];
+    const touched = t => time(t.updated_at) ?? time(t.created_at);
+    const ref = t => "chamado #" + (t.reference ?? "?");
+    const qref = q => "proposta #" + (q.reference ?? "?");
+    const today = new Date(now).toISOString().slice(0, 10);
+    const in3Days = new Date(now + 3 * 86400000).toISOString().slice(0, 10);
+    const routine = (key, agentKey, title, state, headline, lines, extra = {}) => ({
+      key, agentKey, title, state, stateLabel: LABELS[state], headline,
+      lines: lines || [], checklist: extra.checklist || null,
+      draft: extra.draft || null, draftLabel: extra.draftLabel || null,
+      note: extra.note || ""
+    });
+    const line = (text, view, severity) => ({ text, view: view || null, severity: severity || "info" });
+    const routines = [];
+
+    // 1) Vigia de parado / prazo de triagem (2 dias úteis).
+    if (!tickets) {
+      routines.push(routine("vigia-prazo", "vigia-parado", "Prazo de triagem e itens parados",
+        "unverified", "Chamados não verificados nesta leitura.", []));
+    } else {
+      const lines = [];
+      for (const t of open.filter(t => ["new", "triage"].includes(t.status))) {
+        const deadline = businessDeadline(time(t.created_at), 2);
+        if (deadline === null) continue;
+        if (deadline < now)
+          lines.push(line("PRAZO VENCIDO: mini-mapa do " + ref(t) +
+            " era devido em " + dateOnly(deadline) + " (2 dias úteis da abertura).",
+            "tickets", "alert"));
+        else if (deadline <= now + 86400000)
+          lines.push(line("Vence " + (dateOnly(deadline) === dateOnly(now) ? "hoje" : "amanhã") +
+            ": mini-mapa do " + ref(t) + " devido em " + dateOnly(deadline) + ".",
+            "tickets", "warn"));
+      }
+      for (const t of open.filter(t => t.status !== "waiting_customer" &&
+          touched(t) !== null && now - touched(t) > 48 * 3600 * 1000))
+        lines.push(line("Parado há " + daysSince(now, touched(t)) + " dia(s): " + ref(t) +
+          " sem movimento registrado.", "tickets", "warn"));
+      for (const t of open.filter(t => t.status === "waiting_customer" &&
+          (daysSince(now, touched(t)) ?? 0) >= 3))
+        lines.push(line("Aguardando cliente há " + daysSince(now, touched(t)) +
+          " dia(s): " + ref(t) + " — cobrar evidência só com mensagem aprovada por você.",
+          "tickets", "info"));
+      routines.push(routine("vigia-prazo", "vigia-parado", "Prazo de triagem e itens parados",
+        lines.length ? "working" : "ready",
+        lines.length ? plural(lines.length, "item acionável agora", "itens acionáveis agora") + "."
+          : "Nenhuma triagem perto do prazo, nada parado há mais de 48h e nenhuma espera longa.",
+        lines.slice(0, 12),
+        { note: "Prazo conta seg–sex a partir da abertura; feriado não é conhecido aqui." }));
+    }
+
+    // 2) Vigia de follow-up de proposta + rascunho gentil preenchido.
+    if (!quotes) {
+      routines.push(routine("vigia-followup-rotina", "vigia-followup", "Follow-up de propostas",
+        "unverified", "Propostas não verificadas nesta leitura.", []));
+    } else {
+      const issued = quotes.filter(q => q.status === "issued");
+      const lines = issued.map(q => {
+        const age = daysSince(now, time(q.issued_at) ?? time(q.created_at));
+        const expired = q.valid_until && q.valid_until < today;
+        const expiring = q.valid_until && q.valid_until >= today && q.valid_until <= in3Days;
+        return line((expired ? "VENCIDA sem resposta: " : expiring ? "Vencendo em até 3 dias: " : "Aguardando resposta: ") +
+          qref(q) + (age === null ? "" : ", emitida há " + age + " dia(s)") +
+          (q.valid_until ? ", validade " + q.valid_until.split("-").reverse().join("/") : "") + ".",
+          "commercial", expired ? "alert" : expiring ? "warn" : "info");
+      }).sort((a, b) => ({ alert: 0, warn: 1, info: 2 }[a.severity] -
+        { alert: 0, warn: 1, info: 2 }[b.severity]));
+      const first = issued.find(q => q.valid_until && q.valid_until < today) || issued[0];
+      routines.push(routine("vigia-followup-rotina", "vigia-followup", "Follow-up de propostas",
+        issued.length ? "working" : "ready",
+        issued.length ? plural(issued.length, "proposta aguardando resposta",
+            "propostas aguardando resposta") + "."
+          : "Nenhuma proposta aguardando resposta.",
+        lines.slice(0, 12),
+        first ? {
+          draftLabel: "Rascunho de follow-up (" + qref(first) + ") — revisar e enviar por você",
+          draft: "Olá! Passando para saber se conseguiu ver a proposta #" + (first.reference ?? "?") +
+            (first.valid_until ? ", válida até " + first.valid_until.split("-").reverse().join("/") : "") +
+            ". Se fizer sentido, eu explico qualquer item por aqui, sem pressa. " +
+            "E se não for o momento, sem problema: é só me dizer que eu encerro por aqui. — Humberto, PROXITI"
+        } : {}));
+    }
+
+    // 3) Controlador de recebíveis: aceito × recebido por proposta.
+    const balanceOf = q => {
+      if (!quoteItems || !payments) return null;
+      const total = quoteItems.filter(i => i.quote_id === q.id)
+        .reduce((sum, i) => sum + (Number(i.quantity) || 0) * (Number(i.unit_price_cents) || 0), 0);
+      const received = payments.filter(p => p.quote_id === q.id)
+        .reduce((sum, p) => sum + (p.kind === "refunded" ? -1 : 1) * (Number(p.amount_cents) || 0), 0);
+      return { total, received, balance: total - received };
+    };
+    if (!quotes || !quoteItems || !payments) {
+      routines.push(routine("controlador-rotina", "controlador-recebiveis",
+        "Recebíveis por proposta", "unverified",
+        "Itens ou pagamentos comerciais não verificados nesta leitura; nenhum saldo é afirmado.", []));
+    } else {
+      const accepted = quotes.filter(q => q.status === "accepted")
+        .map(q => ({ q, ...balanceOf(q) }));
+      const withBalance = accepted.filter(row => row.balance > 0);
+      const declaredTickets = declaredRows
+        ? new Set(declaredRows.map(row => row.ticket_id).filter(Boolean)).size : null;
+      const lines = withBalance.map(row => line(
+        qref(row.q) + ": aceito " + money(row.total) + " · recebido registrado " +
+        money(row.received) + " · saldo sem recebimento registrado " + money(row.balance) + ".",
+        "commercial", "warn"));
+      if (declaredTickets)
+        lines.push(line(plural(declaredTickets, "pagamento declarado aguardando sua conferência no banco",
+          "pagamentos declarados aguardando sua conferência no banco") +
+          " — declaração não é confirmação.", "tickets", "alert"));
+      routines.push(routine("controlador-rotina", "controlador-recebiveis",
+        "Recebíveis por proposta",
+        (withBalance.length || declaredTickets) ? "working" : "ready",
+        accepted.length
+          ? plural(accepted.length, "proposta aceita conferida", "propostas aceitas conferidas") +
+            " (aceito × recebido registrado, item a item)."
+          : "Nenhuma proposta aceita registrada ainda; nada a conferir.",
+        lines.slice(0, 12),
+        { note: "Sem vencimento/recorrência no comercial: isto é saldo registrado, não agenda de cobrança." }));
+      // 4) Preparador de cobrança: rascunho gentil do maior saldo.
+      const biggest = [...withBalance].sort((a, b) => b.balance - a.balance)[0];
+      routines.push(routine("cobranca-rotina", "preparador-cobranca", "Cobrança preparada",
+        biggest ? "working" : "ready",
+        biggest ? "Rascunho pronto para o maior saldo (" + qref(biggest.q) + "); envio é seu."
+          : "Sem saldo aceito sem recebimento registrado; nenhum rascunho necessário.",
+        [],
+        biggest ? {
+          draftLabel: "Rascunho de cobrança gentil — revisar, conferir no banco e enviar por você",
+          draft: "Olá! Sobre a proposta #" + (biggest.q.reference ?? "?") +
+            ": consta aqui um saldo de " + money(biggest.balance) +
+            " ainda sem recebimento registrado. Se já pagou, me avisa que eu confiro e atualizo. " +
+            "Se ainda não, combinamos a melhor forma por aqui, sem pressa. — Humberto, PROXITI",
+          note: "Nenhuma chave Pix é publicada por esta rotina; forma de pagamento continua decisão sua."
+        } : {}));
+    }
+
+    // 5) Relator financeiro com ressalva (mês corrente + total registrado).
+    if (!summary || !payments) {
+      routines.push(routine("relator-rotina", "relator-financeiro", "Relato financeiro do mês",
+        "unverified", "Resumo ou pagamentos não verificados nesta leitura.", []));
+    } else {
+      const monthStart = new Date(now); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
+      const inMonth = payments.filter(p => (time(p.occurred_at) ?? 0) >= monthStart.getTime());
+      const monthReceived = inMonth.filter(p => p.kind === "received")
+        .reduce((sum, p) => sum + (Number(p.amount_cents) || 0), 0);
+      const monthRefunded = inMonth.filter(p => p.kind === "refunded")
+        .reduce((sum, p) => sum + (Number(p.amount_cents) || 0), 0);
+      const byStatus = status => quotes ? quotes.filter(q => q.status === status).length : null;
+      const monthLabel = new Date(now).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+      const text = [
+        "PROXITI — relato financeiro de " + monthLabel + " (registro manual da dashboard)",
+        "Recebido no mês: " + money(monthReceived) +
+          (monthRefunded ? " · devolvido no mês: " + money(monthRefunded) +
+            " · líquido do mês: " + money(monthReceived - monthRefunded) : ""),
+        "Total registrado: aceito " + money(summary.accepted_cents) +
+          " · recebido líquido " + money(summary.received_cents) +
+          " · saldo aceito sem recebimento " +
+          money(Math.max((Number(summary.accepted_cents) || 0) -
+            (Number(summary.received_cents) || 0), 0)),
+        "Repasses a parceiro: planejado " + money(summary.payout_planned_cents) +
+          " · registrado como pago " + money(summary.payout_recorded_cents),
+        quotes ? "Propostas: " + byStatus("draft") + " em rascunho · " + byStatus("issued") +
+          " aguardando resposta · " + byStatus("accepted") + " aceitas · " +
+          byStatus("declined") + " recusadas." : "Propostas não verificadas nesta leitura.",
+        "Ressalva: registro manual, não é saldo bancário, não é nota fiscal e não confirma pagamento declarado."
+      ].join("\n");
+      routines.push(routine("relator-rotina", "relator-financeiro", "Relato financeiro do mês",
+        "ready", "Relato de " + monthLabel + " montado dos registros existentes, com ressalva.",
+        [], { draft: text, draftLabel: "Relato estruturado — copiar para onde você guarda" }));
+    }
+
+    // 6) Preparador de proposta-rascunho: checklist por rascunho + esqueleto.
+    if (!quotes) {
+      routines.push(routine("proposta-rotina", "preparador-proposta", "Proposta-rascunho conferida",
+        "unverified", "Propostas não verificadas nesta leitura.", []));
+    } else {
+      const draftsQ = quotes.filter(q => q.status === "draft");
+      const checklist = [];
+      for (const q of draftsQ.slice(0, 6)) {
+        const items = quoteItems ? quoteItems.filter(i => i.quote_id === q.id) : null;
+        checklist.push({ label: qref(q) + " tem item", ok: items ? items.length > 0 : null,
+          detail: items ? plural(items.length, "item", "itens") : "itens não verificados" });
+        checklist.push({ label: qref(q) + " só usa preço vigente (149/249/99/+30)",
+          ok: items ? items.every(i => CURRENT_PRICES.includes(Number(i.unit_price_cents))) : null,
+          detail: items && items.some(i => !CURRENT_PRICES.includes(Number(i.unit_price_cents)))
+            ? "há item fora da tabela: preço só sai com sua aprovação expressa" : "" });
+        checklist.push({ label: qref(q) + " com validade futura",
+          ok: q.valid_until ? q.valid_until >= today : null,
+          detail: q.valid_until ? "validade " + q.valid_until.split("-").reverse().join("/") : "" });
+        checklist.push({ label: qref(q) + " sem promessa fora da oferta nas observações",
+          ok: honestyFlags(q.client_notes).length === 0,
+          detail: honestyFlags(q.client_notes).join("; ") });
+      }
+      routines.push(routine("proposta-rotina", "preparador-proposta", "Proposta-rascunho conferida",
+        draftsQ.length ? "working" : "ready",
+        draftsQ.length
+          ? plural(draftsQ.length, "proposta em rascunho conferida item a item",
+              "propostas em rascunho conferidas item a item") + "."
+          : "Nenhum rascunho de proposta; esqueleto vigente abaixo para quando houver demanda.",
+        [], {
+          checklist: checklist.length ? checklist : null,
+          draftLabel: "Esqueleto de proposta vigente — preencher e aprovar preço/prazo por você",
+          draft: [
+            "Proposta PROXITI — [empresa/pessoa], a partir do chamado #[referência]",
+            "Produto: [Raio-X Digital Guiado R$ 149, até 3 estações | Acompanhamento Mensal R$ 249/mês, até 5 estações (+R$ 30/estação) | Casa Organizada R$ 99]",
+            "Como funciona: você executa com guia passo a passo e envia evidências pelo portal; a PROXITI analisa, confere e entrega relatório assinado. Ninguém entra no seu computador.",
+            "Entregável: [checklist guiado + análise de evidências + relatório com plano de 30 dias + sprint guiado de 7 dias]",
+            "Fora do escopo: conserto, formatação, peça, rede física e urgência — indico técnico local se for o caso.",
+            "Pagamento: [50% para começar e 50% na entrega do relatório | mensalidade a combinar] — valor e prazo só valem após sua aprovação nesta proposta.",
+            "Validade: [data]. Responsável: Humberto Mennella Fernandes Coelho."
+          ].join("\n")
+        }));
+    }
+
+    // 7) Montador de mini-mapa/relatório: estrutura preenchida do chamado.
+    if (!tickets || !reports) {
+      routines.push(routine("minimapa-rotina", "montador", "Mini-mapa/relatório estruturado",
+        "unverified", "Chamados ou relatórios não verificados nesta leitura.", []));
+    } else {
+      const finalizedIds = new Set(reports.filter(r => r.finalized && r.ticket_id)
+        .map(r => r.ticket_id));
+      const pending = open.filter(t => ["new", "triage"].includes(t.status) &&
+        !finalizedIds.has(t.id));
+      const first = pending[0];
+      const firstTasks = first && tasks ? tasks.filter(t => t.ticket_id === first.id) : null;
+      const firstReports = first ? reports.filter(r => r.ticket_id === first.id) : [];
+      const firstEvidence = first && evidenceRows
+        ? evidenceRows.filter(row => row.ticket_id === first.id).length : null;
+      routines.push(routine("minimapa-rotina", "montador", "Mini-mapa/relatório estruturado",
+        pending.length ? "working" : "ready",
+        pending.length
+          ? plural(pending.length, "triagem sem relatório finalizado",
+              "triagens sem relatório finalizado") +
+            "; estrutura do " + ref(first) + " montada abaixo."
+          : "Nenhuma triagem aguardando mini-mapa.",
+        pending.slice(0, 8).map(t => {
+          const deadline = businessDeadline(time(t.created_at), 2);
+          return line(ref(t) + ": mini-mapa devido em " + dateOnly(deadline) +
+            (deadline !== null && deadline < now ? " (VENCIDO)" : "") + ".",
+            "tickets", deadline !== null && deadline < now ? "alert" : "info");
+        }),
+        first ? {
+          checklist: [
+            { label: "Evidência do cliente no chamado", ok: firstEvidence === null ? null : firstEvidence > 0,
+              detail: firstEvidence === null ? "marcadores não verificados"
+                : plural(firstEvidence, "marcador de evidência", "marcadores de evidência") +
+                  " (arquivo em si depende do bucket ticket-evidence)" },
+            { label: "Checklist guiado criado", ok: firstTasks ? firstTasks.length > 0 : null,
+              detail: firstTasks ? firstTasks.filter(t => t.state === "done").length + "/" +
+                firstTasks.length + " etapas concluídas" : "etapas não verificadas" },
+            { label: "Relatório já registrado", ok: firstReports.length > 0,
+              detail: firstReports.length
+                ? plural(firstReports.length, "versão", "versões") + ", nenhuma finalizada"
+                : "nenhuma versão ainda: salvar a estrutura na tela do chamado" }
+          ],
+          draftLabel: "Estrutura do mini-mapa (" + ref(first) + ") — preencher a análise e assinar por você",
+          draft: [
+            "Mini-mapa PROXITI — " + ref(first) +
+              (first.muse_type ? " · tipo pela triagem: " + first.muse_type : "") +
+              (first.muse_urgency ? " · urgência: " + first.muse_urgency : ""),
+            "1) Três riscos principais, em ordem: [preencher a partir das evidências, sem inventar]",
+            "2) O que corrigir primeiro: [um passo executável pelo cliente, com o guia]",
+            "3) A PROXITI resolve? [sim, com Raio-X/Acompanhamento/Casa Organizada | não: indicar o caminho]",
+            "Limite declarado: ninguém entra no seu computador; você executa com guia e a PROXITI confere a evidência.",
+            "Responsável: Humberto Mennella Fernandes Coelho. [data e assinatura após sua revisão]"
+          ].join("\n")
+        } : {}));
+    }
+
+    // 8) Conferente do sprint de 7 dias.
+    if (!tickets) {
+      routines.push(routine("sprint-rotina", "conferente-sprint", "Sprint guiado de 7 dias",
+        "unverified", "Chamados não verificados nesta leitura.", []));
+    } else {
+      const waiting = open.filter(t => t.status === "waiting_customer");
+      const lines = waiting.map(t => {
+        const own = tasks ? tasks.filter(task => task.ticket_id === t.id) : null;
+        const done = own ? own.filter(task => task.state === "done").length : null;
+        const finalized = reports ? reports.filter(r => r.ticket_id === t.id && r.finalized)
+          .sort((a, b) => (time(b.created_at) ?? 0) - (time(a.created_at) ?? 0))[0] : null;
+        const sprintDay = finalized ? (daysSince(now, time(finalized.created_at)) ?? 0) + 1 : null;
+        return line(ref(t) + ": aguardando evidência do “depois” há " +
+          (daysSince(now, touched(t)) ?? 0) + " dia(s)" +
+          (own && own.length ? " · etapas " + done + "/" + own.length + " concluídas" : "") +
+          (sprintDay ? " · dia " + sprintDay + " de 7 do sprint" +
+            (sprintDay > 7 ? " (janela encerrada: fechar ou combinar novo prazo)" : "") : "") + ".",
+          "tickets", sprintDay > 7 ? "warn" : "info");
+      });
+      routines.push(routine("sprint-rotina", "conferente-sprint", "Sprint guiado de 7 dias",
+        waiting.length ? "working" : "ready",
+        waiting.length ? plural(waiting.length, "chamado aguardando evidência do cliente",
+            "chamados aguardando evidência do cliente") + "."
+          : "Ninguém aguardando retorno; nenhum sprint para conferir agora.",
+        lines.slice(0, 12),
+        waiting.length ? {
+          draftLabel: "Rascunho de cobrança de evidência — revisar e enviar por você",
+          draft: "Olá! Para fechar a conferência do sprint, falta a evidência do “depois” dos itens que você executou. " +
+            "Pode enviar pelo portal quando der, sem senha nem dado sensível no print. " +
+            "Se travou em algum passo, me diz qual que eu ajusto o guia. — Humberto, PROXITI"
+        } : {}));
+    }
+
+    // 9) Faxina/saúde contável: lista para decisão, nunca apaga.
+    if (!tickets && !quotes) {
+      routines.push(routine("faxina-rotina", "faxina", "Faxina e saúde dos registros",
+        "unverified", "Chamados e propostas não verificados nesta leitura.", []));
+    } else {
+      const checklist = [];
+      if (tickets) checklist.push({ label: "Chamados marcados como teste",
+        ok: !tickets.some(t => /\bteste\b/i.test(String(t.subject || ""))),
+        detail: plural(tickets.filter(t => /\bteste\b/i.test(String(t.subject || ""))).length,
+          "chamado de teste", "chamados de teste") + " — exclusão é sua, item a item" });
+      if (quotes) {
+        checklist.push({ label: "Propostas emitidas vencidas sem resposta",
+          ok: !quotes.some(q => q.status === "issued" && q.valid_until && q.valid_until < today),
+          detail: plural(quotes.filter(q => q.status === "issued" &&
+            q.valid_until && q.valid_until < today).length, "proposta", "propostas") });
+        checklist.push({ label: "Rascunhos de proposta parados há mais de 7 dias",
+          ok: !quotes.some(q => q.status === "draft" &&
+            (daysSince(now, time(q.created_at)) ?? 0) > 7),
+          detail: plural(quotes.filter(q => q.status === "draft" &&
+            (daysSince(now, time(q.created_at)) ?? 0) > 7).length, "rascunho", "rascunhos") });
+      }
+      if (appointments) checklist.push({ label: "Compromissos planejados já vencidos",
+        ok: !appointments.some(a => a.status === "planned" && (time(a.starts_at) ?? Infinity) < now),
+        detail: plural(appointments.filter(a => a.status === "planned" &&
+          (time(a.starts_at) ?? Infinity) < now).length, "compromisso", "compromissos") });
+      if (tickets) checklist.push({ label: "Chamados abertos sem triagem registrada há mais de 48h",
+        ok: !open.some(t => !t.muse_triaged_at && touched(t) !== null &&
+          now - touched(t) > 48 * 3600 * 1000),
+        detail: plural(open.filter(t => !t.muse_triaged_at && touched(t) !== null &&
+          now - touched(t) > 48 * 3600 * 1000).length, "chamado", "chamados") });
+      const issues = checklist.filter(item => item.ok === false).length;
+      routines.push(routine("faxina-rotina", "faxina", "Faxina e saúde dos registros",
+        issues ? "working" : "ready",
+        issues ? plural(issues, "grupo de inconsistência para sua decisão",
+            "grupos de inconsistência para sua decisão") + "; nada é apagado por esta rotina."
+          : "Nenhuma inconsistência contável nos registros acessíveis.",
+        [], { checklist,
+          note: "Aceite de privacidade gravado e exclusão real de conta continuam bloqueados (etapas 3 e 8)." }));
+    }
+
+    // 10) Guardião de honestidade por regras sobre tudo que pode sair.
+    const scan = [];
+    if (tickets) for (const t of open.filter(t => String(t.muse_draft || "").trim()))
+      scan.push({ label: "Rascunho do " + ref(t), flags: honestyFlags(t.muse_draft), view: "tickets" });
+    if (quotes) for (const q of quotes.filter(q => q.status === "draft"))
+      scan.push({ label: "Observações da " + qref(q), flags: honestyFlags(q.client_notes), view: "commercial" });
+    if (siteContent) for (const row of siteContent.filter(r => r.is_published !== false))
+      scan.push({ label: "Bloco do site “" + (row.label || row.content_key || "?") + "”",
+        flags: honestyFlags(row.value), view: "settings" });
+    if (!tickets && !quotes && !siteContent) {
+      routines.push(routine("honestidade-rotina", "guardiao-honestidade",
+        "Honestidade do que pode sair", "unverified",
+        "Nenhuma fonte de texto verificada nesta leitura.", []));
+    } else {
+      const flagged = scan.filter(item => item.flags.length);
+      routines.push(routine("honestidade-rotina", "guardiao-honestidade",
+        "Honestidade do que pode sair",
+        flagged.length ? "working" : "ready",
+        "Conferência por regras rodou em " + plural(scan.length, "texto", "textos") +
+          " (rascunhos, propostas em rascunho e blocos publicados do site): " +
+          (flagged.length ? plural(flagged.length, "texto sinalizado", "textos sinalizados") +
+            " antes de qualquer envio."
+            : "nenhum sinal de promessa fora da oferta."),
+        flagged.flatMap(item => item.flags.map(flag =>
+          line(item.label + ": " + flag + ".", item.view, "alert"))).slice(0, 12),
+        { note: "Regra local, sem leitura de contexto: sinal não é condenação, é revisão sua antes de sair." }));
+    }
+
+    // 11) Guardião do site: checklist dos blocos editáveis publicados.
+    if (!siteContent) {
+      routines.push(routine("site-rotina", "guardiao-site", "Site consistente com a oferta",
+        "unverified", "Blocos do site (site_content) não verificados nesta leitura.", []));
+    } else {
+      const published = siteContent.filter(row => row.is_published !== false);
+      const joined = published.map(row => String(row.value || "")).join("\n");
+      const checklist = [
+        { label: "Blocos publicados lidos", ok: published.length > 0,
+          detail: plural(published.length, "bloco", "blocos") +
+            " editáveis; texto estático do site não é lido daqui" },
+        { label: "Nenhum bloco promete sessão, R$ 500 ou diagnóstico de 20 min",
+          ok: published.every(row => honestyFlags(row.value).length === 0),
+          detail: published.flatMap(row => honestyFlags(row.value)).join("; ") },
+        { label: "Preços vigentes citados nos blocos (149/249/99)",
+          ok: /149/.test(joined) && /249/.test(joined) && /99/.test(joined),
+          detail: "se faltar, pode estar só no texto estático: conferir no site antes de concluir" },
+        { label: "Piloto WhatsApp rotulado como piloto, sem venda",
+          ok: !/whatsapp/i.test(joined) || /piloto/i.test(joined),
+          detail: /whatsapp/i.test(joined) ? "" : "WhatsApp não citado nos blocos lidos" }
+      ];
+      const issues = checklist.filter(item => item.ok === false).length;
+      routines.push(routine("site-rotina", "guardiao-site", "Site consistente com a oferta",
+        issues ? "working" : "ready",
+        issues ? plural(issues, "item do checklist para corrigir via PR aprovado",
+            "itens do checklist para corrigir via PR aprovado") + "."
+          : "Checklist dos blocos publicados sem sinal fora da oferta.",
+        [], { checklist,
+          note: "Sem medição de visitas: a RPC de analytics não existe; nada é afirmado sobre tráfego." }));
+    }
+
+    // 12) Resumidor do dia como lista de ações priorizada.
+    const actions = [];
+    if (tickets) {
+      const escalated = open.filter(t => t.muse_escalate);
+      if (escalated.length) actions.push(line("Revisar " +
+        plural(escalated.length, "chamado escalonado", "chamados escalonados") +
+        " (" + escalated.slice(0, 4).map(ref).join(", ") + ").", "tickets", "alert"));
+      const overdue = open.filter(t => ["new", "triage"].includes(t.status) &&
+        (businessDeadline(time(t.created_at), 2) ?? Infinity) < now);
+      if (overdue.length) actions.push(line("Mini-mapa vencido: " +
+        overdue.slice(0, 4).map(ref).join(", ") + ".", "tickets", "alert"));
+    }
+    if (declaredRows && declaredRows.length)
+      actions.push(line("Conferir no banco " +
+        plural(new Set(declaredRows.map(r => r.ticket_id).filter(Boolean)).size,
+          "pagamento declarado", "pagamentos declarados") + ".", "tickets", "warn"));
+    if (quotes) {
+      const expired = quotes.filter(q => q.status === "issued" &&
+        q.valid_until && q.valid_until < today);
+      if (expired.length) actions.push(line("Follow-up ou encerramento de " +
+        plural(expired.length, "proposta vencida", "propostas vencidas") +
+        " (" + expired.slice(0, 4).map(qref).join(", ") + ").", "commercial", "warn"));
+      const draftsQ = quotes.filter(q => q.status === "draft");
+      if (draftsQ.length) actions.push(line("Revisar " +
+        plural(draftsQ.length, "proposta em rascunho", "propostas em rascunho") +
+        " antes de emitir.", "commercial", "info"));
+    }
+    routines.push(routine("resumidor-rotina", "resumidor", "Ações do dia, em ordem",
+      !tickets && !quotes ? "unverified" : actions.length ? "working" : "ready",
+      !tickets && !quotes ? "Fontes não verificadas nesta leitura."
+        : actions.length ? plural(actions.length, "ação derivada dos registros",
+            "ações derivadas dos registros") + ", da mais urgente para a menos."
+          : "Sem ação pendente derivável dos registros acessíveis agora.",
+      actions.slice(0, 6),
+      { note: "Entrega fora da dashboard continua bloqueada: sem provedor de e-mail configurado." }));
+
+    return routines;
+  }
+
   // ---- Lote 3: fila de decisões, histórico e controle real ----
   // Tudo abaixo é puro e testável. Item derivado aponta para a tela de
   // origem e nunca finge aprovação registrada; item de tabela só existe
@@ -441,6 +993,8 @@
     content_draft: "Conteúdo para revisar",
     charge_draft: "Cobrança preparada",
     payment_declared: "Pagamento declarado para conferir",
+    triage_deadline: "Prazo de mini-mapa",
+    followup_due: "Follow-up de proposta",
     other: "Decisão"
   };
   const HONESTY_RULES = [
@@ -514,7 +1068,41 @@
         });
       }
     }
+    // Lote 4: urgências das rotinas também entram na fila derivada.
+    if (tickets) {
+      for (const ticket of tickets) {
+        if (!["new", "triage"].includes(ticket.status)) continue;
+        const deadline = businessDeadline(time(ticket.created_at), 2);
+        if (deadline === null || deadline > now + 86400000) continue;
+        items.push({
+          id: "derived:triage_deadline:" + ticket.id, origin: "derived",
+          kind: "triage_deadline", kindLabel: KIND_LABELS.triage_deadline,
+          agentKey: "vigia-parado",
+          title: (deadline < now ? "Mini-mapa vencido" : "Mini-mapa vencendo") +
+            " — chamado #" + (ticket.reference ?? "?"),
+          detail: "Prazo de 2 dias úteis da triagem gratuita: devido em " +
+            dateOnly(deadline) + ". Estrutura do mini-mapa está nas rotinas; a análise e o envio são seus.",
+          flags: [], view: "tickets", rank: deadline < now ? 0 : 2,
+          at: time(ticket.created_at)
+        });
+      }
+    }
     if (quotes) {
+      const todayKey = new Date(now).toISOString().slice(0, 10);
+      for (const quote of quotes) {
+        if (quote.status !== "issued" || !quote.valid_until || quote.valid_until >= todayKey)
+          continue;
+        items.push({
+          id: "derived:followup_due:" + quote.id, origin: "derived",
+          kind: "followup_due", kindLabel: KIND_LABELS.followup_due,
+          agentKey: "vigia-followup",
+          title: "Proposta vencida sem resposta — proposta #" + (quote.reference ?? "?"),
+          detail: "Validade encerrada em " +
+            quote.valid_until.split("-").reverse().join("/") +
+            ". Rascunho de follow-up está nas rotinas; enviar ou encerrar é decisão sua.",
+          flags: [], view: "commercial", rank: 2, at: time(quote.created_at)
+        });
+      }
       for (const quote of quotes) {
         if (quote.status !== "draft") continue;
         items.push({
@@ -593,8 +1181,8 @@
   }
 
   const api = Object.freeze({
-    derive, LABELS, KIND_LABELS, honestyFlags, deriveDecisions,
-    classifyBackendError, normalizeSettings, normalizeDecisions,
+    derive, deriveRoutines, businessDeadline, LABELS, KIND_LABELS, honestyFlags,
+    deriveDecisions, classifyBackendError, normalizeSettings, normalizeDecisions,
     normalizeActivity, catalog
   });
   if (typeof window !== "undefined") window.PROXITI_AGENTS_MODEL = api;

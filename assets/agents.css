@@ -80,3 +80,30 @@ html[data-theme="dark"] .agents-flag{color:#ff8a80}
  .agents-history-row{grid-template-columns:1fr;gap:2px}
  .agents-history-card{padding:16px}
 }
+/* Lote 4: rotinas derivadas. Cartão recolhível por rotina; trabalhando
+   abre, pronto sem demanda fica fechado para não poluir. */
+.agents-routines{display:grid;gap:12px;margin-top:12px}
+.agents-routine{border:1px solid var(--px-line,#d9e0e9);border-radius:var(--px-radius,14px);padding:14px;background:var(--px-surface-soft,#f9fafb)}
+.agents-routine-head{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;cursor:pointer;color:var(--px-ink,#0b1220)}
+.agents-routine p{margin:6px 0 0;font-size:13.5px;line-height:1.5;color:var(--px-text,#243044)}
+.agents-routine-lines,.agents-checklist{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}
+.agents-routine-line{font-size:14px;line-height:1.5;color:var(--px-text,#243044)}
+.agents-sev-alert{font-weight:700;color:#b3261e}
+html[data-theme="dark"] .agents-sev-alert{color:#ff8a80}
+.agents-routine-link{display:block;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--px-line,#d9e0e9);border-radius:var(--px-radius,14px);background:var(--px-surface,#fff);color:inherit;font:inherit;cursor:pointer}
+.agents-routine-link:hover,.agents-routine-link:focus-visible{border-color:var(--px-blue,#2f6df6);outline:none}
+.agents-check{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.5;color:var(--px-text,#243044)}
+.agents-check-mark{flex:none;min-width:92px;padding:2px 8px;border-radius:999px;border:1px solid var(--px-line-strong,#b9c3d0);font-size:11.5px;font-weight:750;text-align:center}
+.agents-check-ok .agents-check-mark{color:#1d7a4f;border-color:#1d7a4f}
+.agents-check-bad .agents-check-mark{color:#b3261e;border-color:#b3261e}
+.agents-check-unknown .agents-check-mark{color:#8a5a00;border-color:#8a5a00}
+html[data-theme="dark"] .agents-check-ok .agents-check-mark{color:#4cc38a;border-color:#4cc38a}
+html[data-theme="dark"] .agents-check-bad .agents-check-mark{color:#ff8a80;border-color:#ff8a80}
+html[data-theme="dark"] .agents-check-unknown .agents-check-mark{color:#ffcf7d;border-color:#ffcf7d}
+.agents-draft-label{font-weight:700;color:var(--px-ink,#0b1220)}
+.agents-draft{margin:8px 0 0;padding:12px 14px;border-left:4px solid var(--px-blue,#2f6df6);border-radius:8px;background:var(--px-surface,#fff);color:var(--px-text,#243044);font:inherit;font-size:13.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:680px){
+ .agents-routine{padding:12px}
+ .agents-check{flex-direction:column;gap:4px}
+ .agents-check-mark{min-width:0}
+}
