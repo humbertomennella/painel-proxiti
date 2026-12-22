@@ -13,8 +13,8 @@ const sql = get("supabase/agents_control_v1.sql");
 // Sintaxe, carregamento e CSS equilibrado com layout móvel.
 new Script(modelJs, { filename: "assets/agents-model.js" });
 new Script(js, { filename: "assets/agents.js" });
-assert(html.includes('src="./assets/agents-model.js?v=20261222-10"'), "Modelo de agentes não carregado");
-assert(html.includes('src="./assets/agents.js?v=20261222-8"'), "Sala de agentes não carregada");
+assert(html.includes('src="./assets/agents-model.js?v=20261222-11"'), "Modelo de agentes não carregado");
+assert(html.includes('src="./assets/agents.js?v=20261222-9"'), "Sala de agentes não carregada");
 assert(html.includes('href="./assets/agents.css?v=20261222-7"'), "Estilos de agentes não carregados");
 for (const path of ["assets/agents-model.js", "assets/agents.js", "assets/agents.css"])
   assert(existsSync(new URL("../" + path, import.meta.url)), path + " ausente");
@@ -469,9 +469,9 @@ const lote6 = derive({ now: lote6Now, tickets: [], quotes: [], summary: {},
   failures: ["siteContent"] });
 const byKey6 = Object.fromEntries(lote6.departments.flatMap(d => d.agents.map(a => [a.key, a])));
 assert.match(byKey6["guardiao-site"].heartbeat.error, /erro nesta leitura: blocos do site/);
-assert.match(byKey6["guardiao-site"].heartbeat.next, /não ativado nesta leitura/);
-assert.match(byKey6.notificador.heartbeat.next, /não ativado — aguardando desbloqueio/);
-assert.match(byKey6["piloto-whatsapp"].heartbeat.next, /não ativado/);
+assert.match(byKey6["guardiao-site"].heartbeat.next, /atrasada nesta leitura — fonte não verificada/);
+assert.match(byKey6.notificador.heartbeat.next, /atrasada — aguardando desbloqueio/);
+assert.match(byKey6["piloto-whatsapp"].heartbeat.next, /atrasada — aguardando desbloqueio/);
 assert.match(byKey6.triador.heartbeat.next, /ao abrir ou atualizar a sala/);
 assert.equal(byKey6.triador.heartbeat.error, "sem erro nesta leitura");
 const marketing6 = lote6.departments.find(d => d.key === "marketing");
@@ -517,3 +517,48 @@ assert(js.includes("Ocultar nesta leitura") && js.includes("não registra decis�
 assert(js.includes("permitir aqui não ativa agente bloqueado/offline"),
   "interruptor não pode fingir ativar bloqueado");
 console.log("Lote 6 agentes: heartbeat última/próxima/erro, alertas parado/vencendo/falhado, fila única ordenada, Marketing só site+@proxi_ti e Financeiro sem mover dinheiro com checklist dono/pacote/próximo passo, histórico com resultado/evidência verificados.");
+/* Lote B: heartbeat fresco/atraso, contagens das linhas, fila única explicada. */
+{
+  const sandboxB = { window: {} };
+  new Script(modelJs).runInNewContext(sandboxB);
+  const m = sandboxB.window.PROXITI_AGENTS_MODEL;
+  const nowB = Date.parse("2026-12-22T13:00:00Z");
+  const derivedB = m.derive({ now: nowB, tickets: [], quotes: [], summary: null,
+    appointments: [], reports: [], tasks: [], failures: ["tickets"] });
+  assert.equal(derivedB.counts.departments, derivedB.departments.length,
+    "Contagem de departamentos deve ser o número de linhas exibidas");
+  assert.equal(derivedB.counts.agents,
+    derivedB.departments.flatMap(d => d.agents).length,
+    "Contagem de agentes deve derivar das linhas");
+  assert.equal(derivedB.counts.unlockItems,
+    derivedB.departments.reduce((s, d) => s + (d.unlock ? d.unlock.length : 0), 0),
+    "Bloqueios devem derivar das caixas aguardando desbloqueio");
+  assert.equal(derivedB.counts.blockedAgents,
+    derivedB.departments.flatMap(d => d.agents).filter(a => a.state === "blocked").length);
+  for (const department of derivedB.departments)
+    for (const item of department.agents) {
+      assert(!/próxima execução \d/.test(item.heartbeat.next),
+        "Heartbeat não pode prometer data futura inventada: " + item.key);
+      if (item.state === "blocked" || item.state === "offline")
+        assert.match(item.heartbeat.next, /atrasada — aguardando desbloqueio/,
+          "Bloqueado deve rotular atraso aguardando desbloqueio: " + item.key);
+      if (item.state === "unverified")
+        assert.match(item.heartbeat.next, /fonte não verificada/,
+          "Não verificado deve rotular a fonte: " + item.key);
+      if (item.state === "working" || item.state === "ready")
+        assert.match(item.heartbeat.next, /verificado nesta leitura|sem rotina ligada/,
+          "Ativo deve mostrar verificação fresca: " + item.key);
+    }
+  assert(js.includes("Fila única:") && js.includes("Bloqueio é a dependência externa"),
+    "Fila única deve explicar bloqueios × agentes bloqueados");
+  assert(js.includes("agents-counts-line") && html.includes('id="agents-counts-line"'),
+    "Linha de contagens consistentes ausente");
+  const layout = get("assets/layout.js"), refinement = get("assets/central-refinement.css");
+  assert(layout.includes("syncSideBadge") && layout.includes("closeMobile"),
+    "Badge espelhado e fechamento ao navegar ausentes");
+  assert(refinement.includes("width:min(78vw,260px)"),
+    "Sidebar estreita deve ter largura contida");
+  assert(refinement.includes(".central-page-hero-media{display:none}"),
+    "Hero deve encolher no mobile sem repetir altura");
+  console.log("Lote B: heartbeat fresco/atraso rotulado, contagens das linhas, fila única explicada, visual estreito verificados.");
+}

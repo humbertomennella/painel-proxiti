@@ -124,7 +124,10 @@ if(window.PROXITI_ACTIVE_SESSION)activate();
 const badge=el("ticket-badge"),sideBadge=el("side-ticket-badge");
 // Mesmo contador, mesmo estado: badge oculto na aba é badge vazio na sidebar
 // (nunca "0" visível de um lado e oculto do outro).
-const syncSideBadge=()=>{sideBadge.textContent=badge.hidden?"":badge.textContent.trim()};
+const syncSideBadge=()=>{const value=badge.hidden?"":badge.textContent.trim();
+ if(sideBadge.textContent!==value)sideBadge.textContent=value;
+ sideBadge.hidden=!value;sideBadge.title=badge.title||"";
+ sideBadge.setAttribute("aria-label",value?value+" chamados com pendência":"Sem pendências não lidas");};
 const observer=new MutationObserver(syncSideBadge);
 observer.observe(badge,{characterData:true,subtree:true,childList:true,
   attributes:true,attributeFilter:["hidden"]});
