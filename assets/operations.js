@@ -516,7 +516,8 @@
   function renderUsers(){
     const list=el("users-list"),status=el("users-status");list.replaceChildren();
     if(!isAdmin()){status.textContent="Área restrita à administração.";return;}
-    status.textContent=state.staff.length+(state.staff.length===1?" conta cadastrada.":" contas cadastradas.");
+    status.textContent=state.staff.length+(state.staff.length===1?" conta da Central (equipe).":" contas da Central (equipe).")+
+      " Contas de cliente com acesso ficam em Clientes, com contagem própria.";
     if(!state.staff.length){list.append(elem("p","Nenhuma conta retornada pela consulta autorizada.","ops-muted"));return;}
     const labels={administrator:"Administrador",technician:"Técnico",pending:"Pendente",active:"Ativo",suspended:"Suspenso"};
     for(const person of state.staff){

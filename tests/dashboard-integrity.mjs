@@ -9,7 +9,7 @@ const css=get("assets/dashboard.css");
 
 // Sintaxe válida e carregamento no HTML.
 new Script(js,{filename:"assets/dashboard.js"});
-assert(html.includes('src="./assets/dashboard.js?v=20261222-3"'),"Script do Dashboard não carregado");
+assert(html.includes('src="./assets/dashboard.js?v=20261222-4"'),"Script do Dashboard não carregado");
 assert(html.includes('href="./assets/dashboard.css?v=20261222-1"'),"Estilos do Dashboard não carregados");
 assert(existsSync(new URL("../assets/dashboard.js",import.meta.url)),"assets/dashboard.js ausente");
 assert(existsSync(new URL("../assets/dashboard.css",import.meta.url)),"assets/dashboard.css ausente");
@@ -94,9 +94,22 @@ assert(!js.includes('Number(summary.data.accepted_cents)||0'),
 console.log("Lote 5 dashboard: sem duplicação de contadores/resposta e sem R$ 0 falso verificados.");
 /* Lote A dashboard: sem zero falso em destaque e escopo de clientes. */
 assert(js.includes('"sem lançamento manual"'),"Dashboard deve rotular ausência de lançamento manual");
-assert(js.includes('"cadastro consolidado: "')&&js.includes('" · contas com acesso: "'),
- "Clientes do dashboard devem mostrar escopo cadastro × contas com acesso");
-assert(js.includes('client.from("profiles")'),"Contas com acesso devem ser derivadas, não hardcoded");
+assert(js.includes('"cadastro consolidado: "')&&js.includes('" · contas de cliente com acesso: "'),
+ "Clientes do dashboard devem mostrar escopo cadastro × contas de cliente com acesso");
+assert(js.includes('client.rpc("proxiti_customer_admin_directory")'),
+ "Contas de cliente devem vir do mesmo diretório de Clientes, não hardcoded");
 assert(!js.includes('"cadastro consolidado: 0'),"Escopo de clientes não pode ser hardcoded");
 assert(html.includes('id="dash-tickets-unread-scope"'),"Escopo de não lidos ausente no Dashboard");
 console.log("Lote A dashboard: sem lançamento manual, escopo clientes/não lidos verificados.");
+
+// Lote C: mesmo escopo de Clientes (diretório de cliente, testes fora)
+// e ponte não lidas x decisões.
+assert(js.includes('rpc("proxiti_customer_admin_directory")'),
+  "Dashboard deve contar contas de cliente pelo mesmo diretório de Clientes");
+assert(!js.includes('from("profiles")'),
+  "Dashboard não pode contar contas da Central como contas de cliente");
+assert(js.includes("contas de cliente com acesso") && js.includes("mesmo escopo de Clientes"),
+  "Escopo de clientes do Dashboard sem rótulo coerente");
+assert(js.includes("Decisões aguardando aprovação são outra fila (Agentes)"),
+  "Dashboard sem ponte não lidas x decisões");
+assert(html.includes("Não lidas × decisões"), "Título Pendências contraditório permanece");

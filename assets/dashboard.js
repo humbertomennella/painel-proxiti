@@ -57,8 +57,8 @@ async function loadReal(){
     .catch(error=>({data:null,count:null,error}));
   const [summary,clients,accounts]=await Promise.all([
     probe(client.rpc("proxiti_commercial_summary")),
-    probe(client.from("client_profiles").select("id",{count:"exact",head:true})),
-    probe(client.from("profiles").select("id",{count:"exact",head:true}))
+    probe(client.from("client_profiles").select("id,display_name,email").limit(1000)),
+    probe(client.rpc("proxiti_customer_admin_directory"))
   ]);
   if(epoch!==realEpoch)return;
   const failed=[];
@@ -81,17 +81,26 @@ async function loadReal(){
         Number(summary.error?.status)===401||summary.error?.code==="42501"?
         "leitura recusada (401/403)":"falha de leitura"));
   }
-  const registry=clients.error||clients.count===null?null:clients.count;
-  const access=accounts.error||accounts.count===null?null:accounts.count;
+  // Mesmo escopo e mesmo filtro de teste de Clientes: cadastro
+  // consolidado (client_profiles) x contas de cliente com acesso
+  // (diretório da Minha PROXITI). Usuários é outra lista: contas da
+  // Central (equipe), rotulada como tal lá.
+  const isTestAccount=a=>/\btestes?\b/i.test(String(a?.display_name||""))||
+    /\btestes?\b/i.test(String(a?.email||""));
+  const registry=clients.error||!Array.isArray(clients.data)?null:
+    clients.data.filter(a=>!isTestAccount(a)).length;
+  const access=accounts.error||!Array.isArray(accounts.data)?null:
+    accounts.data.filter(a=>!isTestAccount(a)).length;
   if(registry===null&&access===null){
     set("dash-real-clients","não verificado");
     failed.push("clientes não verificados — falha de leitura");
   }else{
     set("dash-real-clients","cadastro consolidado: "+
       (registry===null?"não verificado":registry)+
-      " · contas com acesso: "+(access===null?"não verificado":access));
+      " · contas de cliente com acesso: "+(access===null?"não verificado":access)+
+      " (testes fora; mesmo escopo de Clientes)");
     if(registry===null)failed.push("cadastro consolidado não verificado — falha de leitura");
-    if(access===null)failed.push("contas com acesso não verificadas — falha de leitura");
+    if(access===null)failed.push("contas de cliente com acesso não verificadas — falha de leitura");
   }
   status.textContent=failed.length?
     "Fontes não verificadas (nunca exibidas como zero): "+failed.join("; ")+".":
@@ -134,9 +143,9 @@ function renderTickets(detail){
     "Escopo não verificado nesta leitura (testes fora)":
     "Escopo: "+detail.unreadActive+" em ativos + "+detail.unreadResolved+
     " em resolvidos aguardando leitura; encerrados e testes fora";
-  el("dashboard-status").textContent="Pendências lidas às "+
+  el("dashboard-status").textContent="Não lidas conferidas às "+
     new Date(detail.at||Date.now()).toLocaleTimeString("pt-BR")+
-    " · contadores por status em Chamados e Relatórios.";
+    " · contadores por status em Chamados e Relatórios. Decisões aguardando aprovação são outra fila (Agentes), com contagem própria lá — não somam com não lidas.";
 }
 function renderClients(){
   const body=el("dash-clients-body");

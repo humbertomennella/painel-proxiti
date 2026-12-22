@@ -372,7 +372,7 @@ for(const piece of [
 ])assert(html.includes(piece),"Refinamento incompleto: "+piece);
 assert(!html.includes('data-side-view="content"')&&!html.includes('data-ops-view="content"'),
  "Conteúdo do Site permanece na navegação");
-assert(html.includes('src="./assets/operations.js?v=20261222-3"'),
+assert(html.includes('src="./assets/operations.js?v=20261222-4"'),
  "Navegação sem versão atualizada");
 assert(get("assets/operations.js").includes("content:false"),
  "Área de conteúdo antiga não foi desativada na interface");

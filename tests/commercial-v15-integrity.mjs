@@ -88,4 +88,8 @@ assert(ui.includes("RASCUNHO INTERNO · NÃO ENVIAR")&&
  ui.includes("printQuote()"),"Revisão e impressão de proposta com distinção de rascunho");
 assert(css.includes("#ops-commercial [hidden]{display:none!important}")&&
  css.includes("@media(max-width:720px)"),"Acessibilidade e responsividade mínimas");
+assert(ui.includes("moneyOrNoLaunch(core.paymentNet(d.payments),hasPayments)"),
+ "Recebimento líquido zero sem pagamento não pode virar R$ 0,00");
+assert(ui.includes("moneyOrNoLaunch(service.internal_cost_cents"),
+ "Custo de catálogo zero sem lançamento não pode virar R$ 0,00");
 console.log("PASS: preços exatos em centavos, navegação restrita, snapshots, propostas, recebimentos e repasses V15.");

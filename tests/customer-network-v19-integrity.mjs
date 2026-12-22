@@ -77,3 +77,12 @@ assert(hardened.includes("partner_offer_own_or_admin")&&
  hardened.includes("public.proxiti_can('tickets_view')"),
  "Parceiro suspenso não deve consultar ofertas antigas por acesso direto");
 console.log("PASS: Minha PROXITI V19, Auth separado, RLS por cliente, chave e e-mail do chamado, encaminhamento de parceiros e carteira restrita.");
+
+// Lote C: teste fora de solicitações/contas/ações; busca filtra contas.
+const loteCJs = readFileSync(new URL("../assets/customer-network-v19.js", import.meta.url), "utf8");
+assert(loteCJs.includes("realRequests") && loteCJs.includes("isTestTicket(ticketByRef"),
+  "Solicitação de agendamento de chamado de teste vaza para ações");
+assert(loteCJs.includes("isTestAccount") && loteCJs.includes("filter(x=>!isTestAccount(x))"),
+  "Conta de teste vaza na lista de contas com acesso");
+assert(loteCJs.includes('el("clients-v16-search")?.addEventListener("input"'),
+  "Busca de Clientes não filtra a lista de contas com acesso");
