@@ -428,7 +428,175 @@
     return { departments, summaryLines: summaryLines.slice(0, 5), readAt: now };
   }
 
-  const api = Object.freeze({ derive, LABELS });
+  // ---- Lote 3: fila de decisões, histórico e controle real ----
+  // Tudo abaixo é puro e testável. Item derivado aponta para a tela de
+  // origem e nunca finge aprovação registrada; item de tabela só existe
+  // quando agent_decisions existe. Texto de rascunho derivado não sai
+  // daqui: só os sinais do guardião de honestidade.
+  const KIND_LABELS = {
+    reply_draft: "Rascunho de resposta",
+    report_draft: "Mini-mapa/relatório",
+    proposal_draft: "Proposta em rascunho",
+    outreach_draft: "Abordagem preparada",
+    content_draft: "Conteúdo para revisar",
+    charge_draft: "Cobrança preparada",
+    payment_declared: "Pagamento declarado para conferir",
+    other: "Decisão"
+  };
+  const HONESTY_RULES = [
+    [/sess[ãa]o remota|acesso remoto|entramos no seu computador|acessamos seu computador|controle remoto/i,
+      "promete sessão/acesso à máquina, que não existe no modelo atual"],
+    [/R\$\s?500\b/, "cita R$ 500, preço aposentado (vigente: R$ 149 / R$ 249/mês / R$ 99)"],
+    [/20\s?min(utos)?\b[^.]{0,40}diagn[óo]stico|diagn[óo]stico[^.]{0,40}20\s?min/i,
+      "promete diagnóstico de 20 min; o vigente é triagem assíncrona"],
+    [/\bnossa equipe\b|\bequipe de suporte\b/i, "fala em equipe; a PROXITI é solo, com aprovação do Humberto"],
+    [/monitoramento (24\s?h|cont[íi]nuo|em tempo real)/i,
+      "promete monitoramento contínuo, que não é entregue hoje"],
+    [/whatsapp[^.]{0,60}(pronto|dispon[íi]vel|contrate|assine)/i,
+      "trata o piloto WhatsApp como pronto; é piloto em construção, sem venda"],
+    [/contabil|cont[áa]bil|certificado fiscal|fechamento fiscal/i,
+      "usa o nicho fiscal/escritório, que saiu do plano"],
+    [/envie (sua )?senha|passe (sua )?senha|c[óo]digo de verifica[çc][ãa]o/i,
+      "pede senha/código, que nunca se pede ao cliente"]
+  ];
+  function honestyFlags(text) {
+    const value = String(text || "");
+    if (!value.trim()) return [];
+    return HONESTY_RULES.filter(([pattern]) => pattern.test(value)).map(([, label]) => label);
+  }
+
+  // Itens reais deriváveis hoje, sem tabela nova. Ordena por risco e idade.
+  function deriveDecisions(input = {}) {
+    const now = Number(input.now) || Date.now();
+    const tickets = Array.isArray(input.tickets) ? input.tickets : null;
+    const quotes = Array.isArray(input.quotes) ? input.quotes : null;
+    const declaredRows = Array.isArray(input.declaredRows) ? input.declaredRows : null;
+    const items = [];
+    const ageDays = ms => ms === null ? null : Math.max(0, Math.floor((now - ms) / 86400000));
+    if (tickets) {
+      for (const ticket of tickets) {
+        if (!OPEN.includes(ticket.status)) continue;
+        const draft = String(ticket.muse_draft || "").trim();
+        if (!draft) continue;
+        const urgent = !!ticket.muse_escalate ||
+          ["critica", "alta"].includes(String(ticket.muse_urgency || ""));
+        items.push({
+          id: "derived:reply_draft:" + ticket.id, origin: "derived",
+          kind: "reply_draft", kindLabel: KIND_LABELS.reply_draft,
+          agentKey: "rascunhista",
+          title: "Rascunho aguardando revisão — chamado #" + (ticket.reference ?? "?"),
+          detail: (urgent ? "Escalonado/urgente: revise primeiro. " : "") +
+            "O texto mora no chamado; aprovar e enviar acontece lá, por você.",
+          flags: honestyFlags(draft),
+          view: "tickets", rank: urgent ? 0 : 2,
+          at: time(ticket.updated_at) ?? time(ticket.created_at)
+        });
+      }
+    }
+    if (declaredRows) {
+      const latestByTicket = new Map();
+      for (const row of declaredRows) {
+        if (!row.ticket_id) continue;
+        const at = time(row.created_at);
+        const current = latestByTicket.get(row.ticket_id);
+        if (!current || (at ?? 0) > (current.at ?? 0)) latestByTicket.set(row.ticket_id, { at });
+      }
+      const referenceById = new Map((tickets || []).map(t => [t.id, t.reference]));
+      for (const [ticketId, info] of latestByTicket) {
+        items.push({
+          id: "derived:payment_declared:" + ticketId, origin: "derived",
+          kind: "payment_declared", kindLabel: KIND_LABELS.payment_declared,
+          agentKey: "controlador-recebiveis",
+          title: "Pagamento declarado para conferir" +
+            (referenceById.has(ticketId) ? " — chamado #" + referenceById.get(ticketId) : ""),
+          detail: "Declaração do cliente não é confirmação: confira no banco e registre no Comercial.",
+          flags: [], view: "tickets", rank: 1, at: info.at
+        });
+      }
+    }
+    if (quotes) {
+      for (const quote of quotes) {
+        if (quote.status !== "draft") continue;
+        items.push({
+          id: "derived:proposal_draft:" + quote.id, origin: "derived",
+          kind: "proposal_draft", kindLabel: KIND_LABELS.proposal_draft,
+          agentKey: "preparador-proposta",
+          title: "Proposta em rascunho — proposta #" + (quote.reference ?? "?"),
+          detail: "Preço e prazo só saem com sua aprovação, na tela Comercial.",
+          flags: [], view: "commercial", rank: 3, at: time(quote.created_at)
+        });
+      }
+    }
+    for (const item of items) item.ageDays = ageDays(item.at);
+    items.sort((a, b) => a.rank - b.rank || (a.at ?? Infinity) - (b.at ?? Infinity));
+    return items;
+  }
+
+  // Erro do PostgREST: tabela/RPC ausente = pacote SQL ainda não aplicado.
+  function classifyBackendError(error) {
+    if (!error) return "ok";
+    const code = String(error.code || "");
+    const message = String(error.message || "");
+    if (["PGRST205", "PGRST202", "42P01", "42883"].includes(code) ||
+        /could not find the (table|function)|does not exist|schema cache/i.test(message))
+      return "missing";
+    return "error";
+  }
+
+  function normalizeSettings(rows) {
+    if (!Array.isArray(rows)) return null;
+    const byKey = {};
+    for (const row of rows) {
+      if (!row || typeof row.agent_key !== "string") continue;
+      byKey[row.agent_key] = {
+        enabled: row.enabled !== false,
+        reason: String(row.paused_reason || ""),
+        updatedAt: row.updated_at || null
+      };
+    }
+    return { byKey, globalPaused: byKey.__all__ ? !byKey.__all__.enabled : false };
+  }
+
+  function normalizeDecisions(rows) {
+    if (!Array.isArray(rows)) return null;
+    return rows.filter(row => row && row.status === "pending").map(row => {
+      const payload = row.payload && typeof row.payload === "object" ? row.payload : {};
+      const text = typeof payload.text === "string" ? payload.text : "";
+      return {
+        id: row.id, origin: "table", kind: row.kind,
+        kindLabel: KIND_LABELS[row.kind] || KIND_LABELS.other,
+        agentKey: row.agent_key, title: String(row.title || KIND_LABELS.other),
+        detail: typeof payload.detail === "string" ? payload.detail : "",
+        text, flags: honestyFlags(text),
+        sourceType: row.source_type || "none", sourceId: row.source_id || null,
+        view: row.source_type === "quote" ? "commercial"
+          : row.source_type === "ticket" ? "tickets" : null,
+        at: time(row.created_at)
+      };
+    }).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
+  }
+
+  function normalizeActivity(rows) {
+    if (!Array.isArray(rows)) return null;
+    return rows.filter(row => row && row.summary).map(row => ({
+      id: row.id, agentKey: row.agent_key, action: String(row.action || ""),
+      summary: String(row.summary), at: time(row.created_at)
+    })).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  }
+
+  function catalog() {
+    return derive({ now: 0 }).departments.flatMap(department =>
+      department.agents.map(item => ({
+        key: item.key, name: item.name, department: department.key,
+        departmentTitle: department.title
+      })));
+  }
+
+  const api = Object.freeze({
+    derive, LABELS, KIND_LABELS, honestyFlags, deriveDecisions,
+    classifyBackendError, normalizeSettings, normalizeDecisions,
+    normalizeActivity, catalog
+  });
   if (typeof window !== "undefined") window.PROXITI_AGENTS_MODEL = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="./assets/ticket-desk.css?v=20260927-3">
 <link rel="stylesheet" href="./assets/uniproxiti-course-upgrade.css?v=20260927-1">
 <link rel="stylesheet" href="./assets/dashboard.css?v=20261207-1">
-<link rel="stylesheet" href="./assets/agents.css?v=20261222-1">
+<link rel="stylesheet" href="./assets/agents.css?v=20261222-2">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.1/dist/umd/supabase.js" defer></script>
 <script src="./assets/config.js" defer></script>
 <script src="./assets/app.js" defer></script>
@@ -55,8 +55,8 @@
 <link rel="stylesheet" href="./assets/customer-network-v19.css?v=20260928-1">
 <script src="./assets/customer-network-v19.js?v=20260928-1" defer></script>
 <script src="./assets/dashboard.js?v=20261207-1" defer></script>
-<script src="./assets/agents-model.js?v=20261222-1" defer></script>
-<script src="./assets/agents.js?v=20261222-1" defer></script>
+<script src="./assets/agents-model.js?v=20261222-2" defer></script>
+<script src="./assets/agents.js?v=20261222-2" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Ir para o conteúdo</a>
@@ -591,8 +591,11 @@
 <div class="agents-head"><div><h3>Sala de controle</h3><p class="ops-muted">Triagem assíncrona, Raio-X guiado de R$ 149, acompanhamento de R$ 249/mês e Casa Organizada de R$ 99. Ninguém entra no computador do cliente; você aprova item a item. Sem dado, a sala diz “sem demanda” — atividade nunca é inventada.</p></div><button type="button" id="agents-refresh" class="primary">Atualizar leitura</button></div>
 <p id="agents-status" class="ticket-sync-status" role="status" aria-live="polite">Leitura ainda não realizada.</p>
 <section class="agents-summary-card" aria-labelledby="agents-summary-title"><h4 id="agents-summary-title">Resumo do dia</h4><p class="ops-muted">Até cinco linhas derivadas de chamados, triagens, prazos, pagamentos declarados e itens parados. Toque numa linha para abrir a tela de origem.</p><ul id="agents-summary" class="agents-summary"></ul></section>
+<section class="agents-summary-card" aria-labelledby="agents-decisions-title"><h4 id="agents-decisions-title">Fila de decisões — sua aprovação, item a item</h4><p id="agents-decisions-note" class="ops-muted">Rascunhos, propostas, abordagens, conteúdos e cobranças esperam aqui. Nada externo é enviado sem a sua aprovação em cada item.</p><p id="agents-action-feedback" class="agents-feedback" role="status" aria-live="polite"></p><div id="agents-decisions" class="agents-decisions"></div></section>
+<section class="agents-summary-card" aria-labelledby="agents-control-title"><h4 id="agents-control-title">Controle dos agentes</h4><div id="agents-control"></div><p class="ops-muted">O interruptor permite ou bloqueia as rotinas de cada agente que consultam este controle; ele não liga rotina que ainda não existe nem apaga fila ou histórico.</p></section>
 <div id="agents-departments" class="agents-departments" aria-label="Departamentos e agentes"></div>
-<p class="agents-lote3">Controle de verdade — liga/desliga por agente e pausa geral —, fila única de decisões e histórico chegam no lote 3, com backend. Aqui nenhum interruptor finge pausar agente e nenhuma decisão é fingida.</p></div>
+<details class="agents-history-card"><summary>Histórico de atividade dos agentes</summary><div id="agents-history"></div></details>
+<p class="agents-lote3">Sem o pacote SQL aplicado, a fila é derivada dos dados reais, o histórico declara que ainda não começou e os interruptores ficam desabilitados com o motivo: nenhum interruptor finge pausar agente e nenhuma decisão é fingida.</p></div>
 <div id="ops-users" class="ops-view px-panel" hidden data-admin-only><section class="central-page-hero central-hero-users" aria-label="Apresentação de Usuários"><div class="central-page-hero-copy"><p class="kicker">PROXITI · CENTRAL TÉCNICA</p><h2>Usuários</h2><p>Contas cadastradas e situação de acesso à Central.</p></div><figure class="central-page-hero-media"><img src="./assets/photos/support.webp" alt="Estação de suporte usada na gestão de contas autorizadas." width="960" height="640" loading="lazy" decoding="async"></figure></section><div class="ops-section-head"><h3>Contas autorizadas</h3><button type="button" id="users-reload" class="secondary">Atualizar ↻</button></div><p id="users-status" class="ticket-sync-status" role="status" aria-live="polite">Consultando contas…</p><div id="users-list" class="central-module-grid" aria-label="Usuários cadastrados"></div><button type="button" id="users-manage" class="secondary">Gerenciar técnicos e permissões ↗</button></div>
 <div id="ops-settings" class="ops-view px-panel" hidden><section class="central-page-hero central-hero-settings" aria-label="Apresentação de Configurações"><div class="central-page-hero-copy"><p class="kicker">PROXITI · CENTRAL TÉCNICA</p><h2>Configurações</h2><p>Preferências locais, notificações e segurança da conta.</p></div><figure class="central-page-hero-media"><img src="./assets/photos/security.webp" alt="Cadeado e unidade de armazenamento representando segurança digital." width="960" height="640" loading="lazy" decoding="async"></figure></section><div class="central-settings-grid"><section class="central-settings-card"><h3>Aparência</h3><p>Alterne entre os temas claro e escuro.</p><button id="settings-theme" type="button" class="secondary">Alternar tema</button></section><section class="central-settings-card"><h3>Notificações</h3><p>O som de novos chamados fica habilitado. O navegador pode exigir uma interação para liberar áudio.</p><button id="settings-browser-notifications" type="button" class="secondary">Configurar avisos do navegador</button></section><section class="central-settings-card"><h3>Segurança da conta</h3><p>Gerencie sua senha e verificação em duas etapas.</p><button id="settings-profile" type="button" class="secondary">Abrir meu perfil</button></section><section class="central-settings-card"><h3>Sessão</h3><p>Encerre a sessão ao terminar seu trabalho.</p><button type="button" id="logout" class="secondary">Sair da Central ↗</button></section></div></div>
 </section><section id="profile-section" class="profile-section" hidden aria-labelledby="profile-heading">
