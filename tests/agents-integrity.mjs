@@ -592,3 +592,8 @@ for (const token of ["sectorToggle", "manualPauseFor", "Pausado manualmente",
   "o interruptor não liga este agente", "operação manual continua"])
   assert(agentsJsSector.includes(token), "Tomada manual sem " + token);
 console.log("Lote G setores: interruptor setor/agente e tomada manual honesta verificados.");
+
+// Agentes instalados 22/12/2026: vigia + resumo declarados, bloqueios honestos.
+assert(html.includes('Agentes instalados e trabalhando'), 'seção de agentes instalados ausente');
+assert(html.includes('Vigia de Operações + Atendimento/Triagem'), 'vigia instalado não declarado');
+assert(html.includes('seguem aguardando desbloqueio'), 'bloqueio de servidor deve continuar declarado');
