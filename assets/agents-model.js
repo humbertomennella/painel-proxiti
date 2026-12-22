@@ -587,6 +587,39 @@
         .join(" · ");
     }
 
+    // Repaginação por setores: cada departamento vira setor com página
+    // própria, agente líder visível e especialistas atrás dele. Os módulos
+    // existentes continuam sendo a fonte/operação; o setor só mapeia o dono.
+    const SECTORS = {
+      atendimento: { leader: "triador", function: "Receber, classificar e preparar a resposta dos chamados e triagens assíncronas.",
+        modules: [["tickets", "Chamados"], ["clients", "Clientes"], ["agenda", "Agenda"]] },
+      entrega: { leader: "montador", function: "Transformar evidência guiada em mini-mapa, relatório assinável e conferência do sprint.",
+        modules: [["tickets", "Chamados e relatórios"], ["equipment", "Equipamentos"], ["library", "Biblioteca Técnica"]] },
+      comercial: { leader: "vigia-followup", function: "Preparar abordagem e proposta e vigiar retorno, sem fechar preço nem enviar sozinho.",
+        modules: [["commercial", "Comercial"], ["clients", "Clientes"]] },
+      marketing: { leader: "guardiao-site", function: "Cuidar exatamente do site e do Instagram @proxi_ti, sem misturar o perfil pessoal.",
+        modules: [["dashboard", "Dashboard"], ["commercial", "Comercial"]] },
+      financeiro: { leader: "controlador-recebiveis", function: "Organizar recebíveis e alertar sobre saldos registrados, sem mover dinheiro.",
+        modules: [["commercial", "Comercial"], ["reports", "Relatórios"], ["dashboard", "Dashboard"]] },
+      operacoes: { leader: "vigia-parado", function: "Vigiar prazos, itens parados, agenda e saúde operacional sem apagar nem responder sozinho.",
+        modules: [["agenda", "Agenda"], ["tickets", "Chamados"], ["equipment", "Equipamentos"], ["tools", "Ferramentas"]] },
+      qualidade: { leader: "guardiao-honestidade", function: "Conferir promessas contra a oferta real e resumir o dia só com dado derivado.",
+        modules: [["reports", "Relatórios"], ["library", "Biblioteca Técnica"], ["training", "UNIPROXITI"]] },
+      whatsapp: { leader: "piloto-whatsapp", function: "Piloto em construção; nenhuma conversa, preço, prazo ou venda enquanto estiver offline.",
+        modules: [["tickets", "Chamados"], ["settings", "Configurações"]] }
+    };
+    for (const department of departments) {
+      const sector = SECTORS[department.key] || {};
+      department.leaderKey = sector.leader || department.agents[0]?.key || null;
+      department.leader = department.agents.find(item => item.key === department.leaderKey) || department.agents[0] || null;
+      department.specialists = department.agents.filter(item => item.key !== department.leaderKey);
+      department.function = sector.function || department.subtitle;
+      department.modules = (sector.modules || []).map(([view, label]) => ({ view, label }));
+      const pendingAgent = department.agents.find(item => item.state === "working") || department.leader;
+      department.nextStep = department.unlock?.[0]?.next ||
+        (pendingAgent ? pendingAgent.pending : "Sem demanda derivada nesta leitura.");
+    }
+
     const summaryLines = [];
     if (!tickets) {
       summaryLines.push({ text: "Chamados não verificados nesta leitura; nenhum número é afirmado.", view: "tickets" });
