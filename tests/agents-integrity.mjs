@@ -13,9 +13,9 @@ const sql = get("supabase/agents_control_v1.sql");
 // Sintaxe, carregamento e CSS equilibrado com layout móvel.
 new Script(modelJs, { filename: "assets/agents-model.js" });
 new Script(js, { filename: "assets/agents.js" });
-assert(html.includes('src="./assets/agents-model.js?v=20261222-2"'), "Modelo de agentes não carregado");
-assert(html.includes('src="./assets/agents.js?v=20261222-2"'), "Sala de agentes não carregada");
-assert(html.includes('href="./assets/agents.css?v=20261222-2"'), "Estilos de agentes não carregados");
+assert(html.includes('src="./assets/agents-model.js?v=20261222-3"'), "Modelo de agentes não carregado");
+assert(html.includes('src="./assets/agents.js?v=20261222-3"'), "Sala de agentes não carregada");
+assert(html.includes('href="./assets/agents.css?v=20261222-3"'), "Estilos de agentes não carregados");
 for (const path of ["assets/agents-model.js", "assets/agents.js", "assets/agents.css"])
   assert(existsSync(new URL("../" + path, import.meta.url)), path + " ausente");
 assert.equal((css.match(/{/g) || []).length, (css.match(/}/g) || []).length, "CSS de agentes desbalanceado");
@@ -234,6 +234,148 @@ assert(sql.includes("to service_role"), "Insert de decisão/atividade deve ser s
 assert(sql.includes("TESTE — IGNORAR"), "SQL deve criar item de teste marcado");
 assert(!/drop table if exists public\.(support_|commercial_|profiles)/.test(sql),
   "Rollback não pode derrubar tabela existente");
+
+
+// ---- Lote 4: rotinas reais derivadas (dados simulados, sem produção) ----
+const { deriveRoutines, businessDeadline } = sandbox.module.exports;
+assert(view.includes('id="agents-routines"'), "Seção de rotinas ausente na sala");
+assert(view.includes("nenhum preço é fechado e nada é apagado"),
+  "Sala deve declarar que rotina não fecha preço nem apaga");
+assert(js.includes("renderRoutines") && js.includes("Copiar rascunho"),
+  "Rotinas devem renderizar com rascunho copiável");
+assert(js.includes('from("commercial_quote_items")') && js.includes('from("commercial_payments")') &&
+  js.includes('from("site_content")'), "Rotinas devem ler itens, pagamentos e blocos do site");
+assert(!/from\("(commercial_quote_items|commercial_payments|site_content|ticket_reports|ticket_tasks)"\)\s*\.(insert|update|delete|upsert)/.test(js),
+  "Rotina não pode escrever nas tabelas de origem");
+// Prazo de triagem: sexta + 2 dias úteis = terça; quarta + 2 = sexta.
+assert.equal(new Date(businessDeadline(Date.parse("2026-12-18T09:00:00-03:00"), 2)).getDay(), 2);
+assert.equal(new Date(businessDeadline(Date.parse("2026-12-16T09:00:00-03:00"), 2)).getDay(), 5);
+
+const routineInput = {
+  now,
+  tickets: [
+    { id: "rt1", reference: 11, subject: "Cliente Secreto LTDA", status: "triage",
+      created_at: "2026-12-16T09:00:00-03:00", updated_at: "2026-12-16T09:00:00-03:00",
+      muse_escalate: true, muse_urgency: "alta", muse_type: "backup",
+      muse_triaged_at: "2026-12-16T09:05:00-03:00",
+      muse_draft: "Fazemos sessão remota por R$ 500." },
+    { id: "rt2", reference: 12, subject: "Sprint", status: "waiting_customer",
+      created_at: "2026-12-17T09:00:00-03:00", updated_at: "2026-12-19T09:00:00-03:00",
+      muse_escalate: false, muse_triaged_at: "2026-12-17T09:05:00-03:00", muse_draft: "" },
+    { id: "rt3", reference: 13, subject: "TESTE — IGNORAR", status: "new",
+      created_at: "2026-12-22T08:00:00-03:00", updated_at: "2026-12-22T08:00:00-03:00",
+      muse_escalate: false, muse_triaged_at: null, muse_draft: "" }
+  ],
+  quotes: [
+    { id: "rq1", reference: 21, ticket_id: "rt1", status: "issued", valid_until: "2026-12-20",
+      client_notes: "", issued_at: "2026-12-14T09:00:00-03:00", created_at: "2026-12-14T09:00:00-03:00" },
+    { id: "rq2", reference: 22, ticket_id: "rt2", status: "draft", valid_until: "2026-12-29",
+      client_notes: "Nossa equipe resolve.", created_at: "2026-12-10T09:00:00-03:00" },
+    { id: "rq3", reference: 23, ticket_id: "rt2", status: "accepted", valid_until: "2026-12-29",
+      client_notes: "", accepted_at: "2026-12-18T09:00:00-03:00", created_at: "2026-12-17T09:00:00-03:00" }
+  ],
+  quoteItems: [
+    { quote_id: "rq2", quantity: 1, unit_price_cents: 50000 },
+    { quote_id: "rq3", quantity: 1, unit_price_cents: 14900 }
+  ],
+  payments: [{ quote_id: "rq3", kind: "received", amount_cents: 7450,
+    occurred_at: "2026-12-18T10:00:00-03:00" }],
+  summary: { accepted_cents: 14900, received_cents: 7450,
+    payout_planned_cents: 0, payout_recorded_cents: 0 },
+  appointments: [{ id: "ra1", status: "planned", starts_at: "2026-12-21T09:00:00-03:00" }],
+  reports: [{ id: "rr1", ticket_id: "rt2", version: 1, finalized: true,
+    created_at: "2026-12-19T09:00:00-03:00" }],
+  tasks: [
+    { id: "rk1", ticket_id: "rt2", state: "done", updated_at: "2026-12-19T09:00:00-03:00" },
+    { id: "rk2", ticket_id: "rt2", state: "pending", updated_at: "2026-12-19T09:00:00-03:00" },
+    { id: "rk3", ticket_id: "rt1", state: "pending", updated_at: "2026-12-16T09:00:00-03:00" }
+  ],
+  declaredRows: [{ id: "rm1", ticket_id: "rt2", created_at: "2026-12-22T08:00:00-03:00" }],
+  evidenceRows: [{ id: "re1", ticket_id: "rt1", created_at: "2026-12-17T09:00:00-03:00" }],
+  siteContent: [
+    { content_key: "hero", label: "Hero", is_published: true,
+      value: "TI gerenciada por R$ 500/mês com sessão remota." },
+    { content_key: "precos", label: "Preços", is_published: true,
+      value: "Raio-X R$ 149, acompanhamento R$ 249/mês, Casa Organizada R$ 99. WhatsApp em piloto." }
+  ]
+};
+const routines = deriveRoutines(routineInput);
+const routineByKey = Object.fromEntries(routines.map(item => [item.key, item]));
+assert.equal(routines.length, 12, "Lote 4 deve entregar 12 rotinas");
+assert.equal(routineByKey["vigia-prazo"].state, "working");
+assert(routineByKey["vigia-prazo"].lines.some(l => /PRAZO VENCIDO.*#11/.test(l.text)),
+  "Vigia deve listar mini-mapa vencido por referência");
+assert.match(routineByKey["vigia-followup-rotina"].draft, /proposta #21/);
+assert.match(routineByKey["controlador-rotina"].lines[0].text, /saldo sem recebimento registrado R\$\s?74,50/);
+assert.match(routineByKey["cobranca-rotina"].draft, /saldo de R\$\s?74,50/);
+assert(!/chave Pix é publicada|pix@/i.test(routineByKey["cobranca-rotina"].draft),
+  "Cobrança não pode publicar chave Pix");
+assert.match(routineByKey["relator-rotina"].draft, /não é saldo bancário/);
+assert.match(routineByKey["relator-rotina"].draft, /Recebido no mês: R\$\s?74,50/);
+assert(routineByKey["proposta-rotina"].checklist.some(c =>
+  /preço vigente/.test(c.label) && c.ok === false),
+  "Preparador deve sinalizar item fora da tabela vigente");
+assert.match(routineByKey["proposta-rotina"].draft, /R\$ 149/);
+assert.match(routineByKey["proposta-rotina"].draft, /só valem após sua aprovação/);
+assert.match(routineByKey["minimapa-rotina"].draft, /chamado #11/);
+assert.match(routineByKey["minimapa-rotina"].draft, /\[preencher a partir das evidências/);
+assert(routineByKey["sprint-rotina"].lines.some(l => /dia 4 de 7/.test(l.text)),
+  "Conferente deve calcular o dia do sprint do relatório finalizado");
+assert.match(routineByKey["sprint-rotina"].draft, /evidência do “depois”/);
+assert(routineByKey["faxina-rotina"].checklist.some(c =>
+  /marcados como teste/.test(c.label) && c.ok === false));
+assert.equal(routineByKey["honestidade-rotina"].state, "working");
+assert(routineByKey["honestidade-rotina"].lines.length >= 3,
+  "Guardião deve sinalizar rascunho, proposta e bloco do site");
+assert.equal(routineByKey["site-rotina"].state, "working");
+assert(routineByKey["site-rotina"].checklist.some(c =>
+  /Nenhum bloco promete/.test(c.label) && c.ok === false));
+assert.match(routineByKey["resumidor-rotina"].lines[0].text, /escalonado/);
+assert(!JSON.stringify(routines).includes("Cliente Secreto"),
+  "Rotina vazou assunto/nome de cliente");
+assert(!JSON.stringify(routines).includes("Fazemos sessão remota por"),
+  "Rotina vazou texto integral de rascunho");
+
+// Sem demanda: rotina pronta diz que rodou e não inventa item.
+const calm = Object.fromEntries(deriveRoutines({
+  now, tickets: [], quotes: [], quoteItems: [], payments: [],
+  summary: { accepted_cents: 0, received_cents: 0, payout_planned_cents: 0, payout_recorded_cents: 0 },
+  appointments: [], reports: [], tasks: [], declaredRows: [], evidenceRows: [],
+  siteContent: [{ content_key: "precos", label: "Preços", is_published: true,
+    value: "R$ 149, R$ 249/mês, R$ 99. Piloto WhatsApp em construção." }]
+}).map(item => [item.key, item]));
+for (const key of ["vigia-prazo", "vigia-followup-rotina", "controlador-rotina",
+                   "cobranca-rotina", "proposta-rotina", "minimapa-rotina",
+                   "sprint-rotina", "faxina-rotina", "honestidade-rotina",
+                   "site-rotina", "resumidor-rotina"])
+  assert.equal(calm[key].state, "ready", key + " sem demanda deve ficar pronta");
+assert.match(calm["honestidade-rotina"].headline, /rodou em 1 texto/);
+
+// Fonte ausente: não verificado, nunca zero.
+const blind = Object.fromEntries(deriveRoutines({ now }).map(item => [item.key, item]));
+for (const key of ["vigia-prazo", "vigia-followup-rotina", "controlador-rotina",
+                   "relator-rotina", "proposta-rotina", "minimapa-rotina",
+                   "sprint-rotina", "faxina-rotina", "honestidade-rotina",
+                   "site-rotina", "resumidor-rotina"])
+  assert.equal(blind[key].state, "unverified", key + " sem fonte deve ser não verificado");
+
+// Urgência de rotina entra na fila derivada, sem texto de cliente.
+const routineQueue = deriveDecisions({ now, tickets: routineInput.tickets,
+  quotes: routineInput.quotes, declaredRows: routineInput.declaredRows });
+assert(routineQueue.some(item => item.kind === "triage_deadline" && item.rank === 0),
+  "Mini-mapa vencido deve entrar no topo da fila derivada");
+assert(routineQueue.some(item => item.kind === "followup_due"),
+  "Proposta vencida deve entrar na fila derivada");
+
+// Estados dos agentes refletem rotina rodando de verdade.
+const routineAgents = Object.fromEntries(
+  derive(routineInput).departments.flatMap(d => d.agents).map(a => [a.key, a]));
+assert.equal(routineAgents.montador.state, "working");
+assert.equal(routineAgents["guardiao-site"].state, "working");
+assert.equal(routineAgents["vigia-parado"].state, "working");
+assert.equal(routineAgents["guardiao-honestidade"].state, "working");
+assert.match(routineAgents["controlador-recebiveis"].pending, /1 proposta aceita/);
+console.log("Agentes lote 4: 12 rotinas derivadas com lista acionável, checklist e rascunho estruturado; prazo de triagem, recebível por proposta, honestidade e site conferidos sem criar dado em produção.");
 
 console.log("Agentes lote 3: fila derivada e registrada, guardião, controle real desabilitado sem SQL, histórico honesto e migração admin-only verificados.");
 console.log("Agentes lote 2: navegação admin-only, 8 departamentos, estados derivados, bloqueios exatos e resumo honesto verificados.");
