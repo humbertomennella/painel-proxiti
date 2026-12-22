@@ -13,9 +13,9 @@ const sql = get("supabase/agents_control_v1.sql");
 // Sintaxe, carregamento e CSS equilibrado com layout móvel.
 new Script(modelJs, { filename: "assets/agents-model.js" });
 new Script(js, { filename: "assets/agents.js" });
-assert(html.includes('src="./assets/agents-model.js?v=20261222-12"'), "Modelo de agentes não carregado");
-assert(html.includes('src="./assets/agents.js?v=20261222-10"'), "Sala de agentes não carregada");
-assert(html.includes('href="./assets/agents.css?v=20261222-7"'), "Estilos de agentes não carregados");
+assert(html.includes('src="./assets/agents-model.js?v=20261222-13"'), "Modelo de agentes não carregado");
+assert(html.includes('src="./assets/agents.js?v=20261222-11"'), "Sala de agentes não carregada");
+assert(html.includes('href="./assets/agents.css?v=20261222-8"'), "Estilos de agentes não carregados");
 for (const path of ["assets/agents-model.js", "assets/agents.js", "assets/agents.css"])
   assert(existsSync(new URL("../" + path, import.meta.url)), path + " ausente");
 assert.equal((css.match(/{/g) || []).length, (css.match(/}/g) || []).length, "CSS de agentes desbalanceado");
@@ -570,3 +570,17 @@ assert(!modelJs.includes('"Aceito " + money(acceptedCents)'),
   "Aceito zero sem lançamento não pode virar R$ 0,00");
 assert(js.includes("outra contagem (chamados novos/respostas)"),
   "Fila de decisões sem ponte com não lidas do Início/Dashboard");
+
+// Repaginação por setores: líder, especialistas, módulos e próximo passo.
+for (const dept of empty.departments) {
+  assert(dept.leader && dept.leader.key === dept.leaderKey, "Setor sem líder: " + dept.key);
+  assert(Array.isArray(dept.specialists), "Setor sem especialistas: " + dept.key);
+  assert(dept.function && dept.modules.length && dept.nextStep, "Setor incompleto: " + dept.key);
+}
+assert.equal(empty.departments.find(d => d.key === "marketing").leaderKey, "guardiao-site");
+assert.equal(empty.departments.find(d => d.key === "financeiro").leaderKey, "controlador-recebiveis");
+const agentsJsSector = readFileSync(new URL("../assets/agents.js", import.meta.url), "utf8");
+for (const token of ["agents-sector-nav", "data-sector-page", "líder do setor",
+  "Decisões deste setor na fila única geral", "Módulos deste setor"])
+  assert(agentsJsSector.includes(token), "Página de setor sem " + token);
+console.log("Repaginação setores: líder/especialistas/módulos/decisões do setor verificados.");

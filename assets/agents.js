@@ -15,6 +15,7 @@
   let epoch = 0;
   let loading = false;
   let acting = false;
+  let selectedSector = "atendimento";
 
   const session = () => window.PROXITI_ACTIVE_SESSION;
   const isAdmin = () => session()?.profile?.role === "administrator" &&
@@ -66,7 +67,7 @@
       note.textContent += " Fila única: " + items.length +
         " decisão(ões) aguardando você aqui · " + counts.unlockItems +
         " bloqueio(s) aguardando desbloqueio em " + counts.departmentsWithUnlock +
-        " departamento(s) (caixas \u201cAguardando desbloqueio\u201d abaixo, com dono/pacote) · " +
+        " setor(es) (caixas \u201cAguardando desbloqueio\u201d nas páginas dos setores, com dono/pacote) · " +
         counts.blockedAgents + " agente(s) bloqueado(s) de " + counts.agents +
         ". Bloqueio é a dependência externa; agente bloqueado é quem não roda por causa dela — " +
         "um bloqueio pode travar vários agentes, por isso os números diferem.";
@@ -394,25 +395,86 @@
     renderHistory(extra.activity, extra.activityState);
     const countsLine = el("agents-counts-line");
     if (countsLine && result.counts) countsLine.textContent =
-      "Departamentos: " + result.counts.departments + " (" + result.counts.departments +
-      " linhas abaixo) · Agentes: " + result.counts.agents +
+      "Setores: " + result.counts.departments + " (" + result.counts.departments +
+      " páginas abaixo) · Agentes: " + result.counts.agents +
       " · bloqueados: " + result.counts.blockedAgents +
       " · offline/piloto: " + result.counts.offlineAgents +
       " · não verificados: " + result.counts.unverifiedAgents +
       " · bloqueios aguardando desbloqueio: " + result.counts.unlockItems + " item(ns).";
+    const allDecisions = model.mergeDecisions(extra.tableItems, extra.derived);
+    const sectorNav = el("agents-sector-nav");
+    if (sectorNav) {
+      sectorNav.replaceChildren();
+      if (!result.departments.some(d => d.key === selectedSector))
+        selectedSector = result.departments[0]?.key;
+      for (const department of result.departments) {
+        const keys = new Set(department.agents.map(item => item.key));
+        const pending = allDecisions.filter(item => keys.has(item.agentKey)).length;
+        const button = make("button", department.title.replace(" — site + Instagram @proxi_ti", "") +
+          (pending ? " · " + pending + " decisão(ões)" : ""), "agents-sector-tab");
+        button.type = "button";
+        button.dataset.sector = department.key;
+        button.setAttribute("aria-pressed", String(department.key === selectedSector));
+        button.classList.toggle("selected", department.key === selectedSector);
+        button.addEventListener("click", () => {
+          selectedSector = department.key;
+          for (const tab of sectorNav.querySelectorAll("[data-sector]")) {
+            tab.classList.toggle("selected", tab.dataset.sector === selectedSector);
+            tab.setAttribute("aria-pressed", String(tab.dataset.sector === selectedSector));
+          }
+          for (const page of el("agents-departments").querySelectorAll("[data-sector-page]"))
+            page.hidden = page.dataset.sectorPage !== selectedSector;
+        });
+        sectorNav.append(button);
+      }
+    }
     const host = el("agents-departments");
     host.replaceChildren();
     for (const department of result.departments) {
-      const card = make("section", "", "agents-department");
-      card.setAttribute("aria-label", department.title);
+      const card = make("section", "", "agents-department agents-sector-page");
+      card.setAttribute("aria-label", "Setor " + department.title);
       card.dataset.department = department.key;
+      card.dataset.sectorPage = department.key;
+      card.hidden = department.key !== selectedSector;
       const head = make("div", "", "agents-department-head");
       const titles = make("div");
       titles.append(make("h3", department.title), make("p", department.subtitle, "ops-muted"));
       const chip = make("span", department.stateLabel,
         "agents-chip agents-state-" + department.state);
       head.append(titles, chip);
-      card.append(head, make("p", department.countsText, "agents-counts"));
+      const keys = new Set(department.agents.map(item => item.key));
+      const sectorDecisions = allDecisions.filter(item => keys.has(item.agentKey));
+      const sectorActivity = Array.isArray(extra.activity)
+        ? extra.activity.filter(item => keys.has(item.agentKey)) : null;
+      const latest = sectorActivity?.[0];
+      card.append(head,
+        make("p", department.function, "agents-sector-function"),
+        make("p", "Agente líder: " + (department.leader?.name || "não definido") +
+          " · Especialistas: " + (department.specialists?.map(item => item.name).join(", ") || "nenhum") + ".",
+          "agents-sector-team"),
+        make("p", "Decisões deste setor na fila única geral: " + sectorDecisions.length +
+          (sectorDecisions.length ? " (" + sectorDecisions.map(item => item.title).join("; ") + ")" : "") +
+          ". A aprovação continua item a item na fila única acima.", "agents-sector-decisions"),
+        make("p", latest
+          ? "Última atividade registrada: " + stamp(latest.at) + " · " + agentName(latest.agentKey) +
+            " · " + latest.summary + (latest.object ? " · " + latest.object : "") +
+            (latest.outcome ? " · resultado: " + latest.outcome : "") +
+            (latest.evidence ? " · " + latest.evidence : "")
+          : "Última atividade: sem registro verificável nesta leitura; nenhuma atividade é inventada.",
+          "agents-last"),
+        make("p", "Próximo passo: " + department.nextStep, "agents-sector-next"),
+        make("p", department.countsText, "agents-counts"));
+      if (department.modules?.length) {
+        const modules = make("div", "", "agents-sector-modules");
+        modules.append(make("strong", "Módulos deste setor: "));
+        for (const mod of department.modules) {
+          const open = make("button", mod.label, "secondary agents-module-link");
+          open.type = "button";
+          open.addEventListener("click", () => window.PROXITI_OPEN_VIEW?.(mod.view));
+          modules.append(open);
+        }
+        card.append(modules);
+      }
       if (department.unlock?.length) {
         const box = make("div", "", "agents-unlock");
         box.append(make("strong", "Aguardando desbloqueio — o que destrava, e de quem é:"));
@@ -427,7 +489,7 @@
       for (const item of department.agents) {
         const row = make("article", "", "agents-agent");
         const top = make("div", "", "agents-agent-top");
-        top.append(make("strong", item.name),
+        top.append(make("strong", item.name + (item.key === department.leaderKey ? " · líder do setor" : " · especialista")),
           make("span", item.stateLabel, "agents-chip agents-state-" + item.state));
         row.append(top, make("p", item.does, "agents-does"),
           make("p", item.pending, "agents-pending"),
