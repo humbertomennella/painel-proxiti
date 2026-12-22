@@ -31,7 +31,7 @@ for(const id of ["academy-quiz-form","academy-exam-form","academy-certificate-pr
 assert(html.includes('href="./assets/uniproxiti-dashboard.css?v=20260926-2"'));
 assert(read("assets/operations.js").includes("Programa interno de capacitação PROXITI"));
 assert(!html.includes("<h3>UniProxiti</h3>"),"Título duplicado dentro do módulo");
-assert(html.includes("Certificado UniProxiti"));
+assert(html.includes("Certificados UNIPROXITI"),"Grafia UNIPROXITI consistente");
 assert(!html.includes("Academia PROXITI"));
 assert(html.includes("./assets/academy-curriculum.js?v=20260926-2"));
 assert(html.includes("./assets/academy-visuals/operacao.svg?v=20260926-1"));

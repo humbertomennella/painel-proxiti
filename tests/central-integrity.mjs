@@ -262,7 +262,7 @@ for(const id of ["training-sync-state","training-status-filter","training-review
  "training-editor-feedback","training-load-more","training-list"]){
  assert(html.includes('id="'+id+'"'),"UniProxiti sem estado ou controle #"+id);
 }
-assert(html.includes('src="./assets/academy.js?v=20260927-1"'),
+assert(html.includes('src="./assets/academy.js?v=20261222-1"'),
  "Módulo editorial da UniProxiti não está carregado");
 const academyCode=get("assets/academy.js"),academyDb=get("supabase/academy_integrity_v12.sql");
 for(const rule of ["training_material_versions","training_search_gin_idx",
@@ -372,7 +372,7 @@ for(const piece of [
 ])assert(html.includes(piece),"Refinamento incompleto: "+piece);
 assert(!html.includes('data-side-view="content"')&&!html.includes('data-ops-view="content"'),
  "Conteúdo do Site permanece na navegação");
-assert(html.includes('src="./assets/operations.js?v=20261222-5"'),
+assert(html.includes('src="./assets/operations.js?v=20261222-6"'),
  "Navegação sem versão atualizada");
 assert(get("assets/operations.js").includes("content:false"),
  "Área de conteúdo antiga não foi desativada na interface");
@@ -595,3 +595,31 @@ assert(loteDAgenda.includes("confirmação e reagendamento de horário passado e
  "Ações de compromisso passado sem tratamento seguro");
 assert(html.includes('value="history"')&&loteDAgenda.includes('currentFilter==="history"'),
  "Agenda sem filtro separando histórico de futuros");
+
+// Lote E (auditoria 22/12 itens 7-9).
+const loteEAcademy=get("assets/academy.js"),loteECss=get("assets/central-refinement.css"),
+ loteELayout=get("assets/layout.js"),loteECommercial=get("assets/commercial-v15.js");
+assert(!loteEAcademy.includes('"is")+" carregado"')&&loteEAcademy.includes("materiais carregados"),
+ "materialis: plural errado na Biblioteca");
+assert(loteEAcademy.includes("numOf")&&loteEAcademy.includes("Ordem numerica"),
+ "Biblioteca sem ordem numerica por categoria");
+assert(!html.includes("UniProxiti"),"Grafia UNIPROXITI inconsistente no HTML");
+assert(!html.includes(">Following<")&&!html.includes("Checklist de terça"),
+ "Ingles vazando para pt-BR no Dashboard");
+assert(html.includes("Calculadora IPv4/CIDR, SHA-256"),
+ "Card Ferramentas nao descreve Ferramentas");
+assert(loteECommercial.includes("quoteIds")&&loteECommercial.includes("customer_email"),
+ "Contato comercial duplicado infla contagem/propostas");
+assert(loteECommercial.includes('expired&&["accepted","declined"]'),
+ "Proposta vencida com aceite/recusa habilitados");
+assert(loteELayout.includes("document.body.dataset.view")&&
+ loteECss.includes(':not([data-view="overview"])'),
+ "Saudacao/busca global repetindo em toda area");
+assert(loteECss.includes("word-break:normal")&&loteECss.includes("overflow-x:auto"),
+ "Largura estreita com quebra de palavra/aba cortada");
+assert((html.match(/details class="form-collapse"/g)||[]).length>=10,
+ "Formularios de leitura nao recolhidos por padrao");
+assert(html.includes('class="danger-zone"')&&html.includes("Zona de risco"),
+ "Zona de risco nao separada de Salvar/Excluir");
+assert(html.includes("dashboard-aux-collapse"),
+ "Dashboard leitura com campos editaveis na frente");

@@ -221,17 +221,23 @@ function renderContactQueue(candidates){
  const host=el("commercial-contact-queue");host.replaceChildren();
  if(!admin())return;
  const byContact=new Map();
- const ensure=name=>{
-   const key=String(name||"Contato sem nome informado").trim()||"Contato sem nome informado";
-   if(!byContact.has(key))byContact.set(key,{name:key,tickets:[],quotes:[]});
+ const norm=v=>String(v||"").trim().toLocaleLowerCase("pt-BR")
+   .normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ");
+ const ensure=ticket=>{
+   const name=String(ticket?.customer_name||"Contato sem nome informado").trim()||
+     "Contato sem nome informado";
+   // Mesma pessoa nao duplica por caixa/acento/e-mail: chave unica.
+   const key=norm(ticket?.customer_email)||norm(name);
+   if(!byContact.has(key))byContact.set(key,{name,tickets:[],quotes:[],quoteIds:new Set()});
    return byContact.get(key);};
  for(const ticket of state.tickets){
    if(isTestTicket(ticket)||["resolved","closed"].includes(ticket.status))continue;
-   ensure(ticket.customer_name).tickets.push(ticket);}
+   ensure(ticket).tickets.push(ticket);}
  for(const quote of candidates){
    const ticket=state.tickets.find(t=>t.id===quote.ticket_id);
    if(ticket&&isTestTicket(ticket))continue;
-   ensure(ticket?.customer_name).quotes.push(quote);}
+   const contact=ensure(ticket);if(!contact.quoteIds.has(quote.id)){
+     contact.quoteIds.add(quote.id);contact.quotes.push(quote);}}
  const rows=[...byContact.values()].sort((a,b)=>
    Number(b.quotes.some(q=>q.expired))-Number(a.quotes.some(q=>q.expired))||
    b.quotes.length-a.quotes.length||a.name.localeCompare(b.name,"pt-BR"));
@@ -303,7 +309,7 @@ async function refresh({keepDetail=true}={}){
  try{
    const [services,tickets,staff,quotes,summary]=await Promise.all([
      read(client.from("commercial_services").select("id,code,title,description,unit_label,price_cents,internal_cost_cents,partner_cost_cents,estimated_minutes,active").order("title").limit(500)),
-     read(client.from("support_tickets").select("id,reference,subject,customer_name,status,assigned_to").order("created_at",{ascending:false}).limit(500)),
+     read(client.from("support_tickets").select("id,reference,subject,customer_name,customer_email,status,assigned_to").order("created_at",{ascending:false}).limit(500)),
      read(client.from("profiles").select("id,display_name,role,status").eq("status","active").limit(500)),
      read(client.from("commercial_quotes").select("id,reference,ticket_id,parent_quote_id,status,valid_until,created_at").order("created_at",{ascending:false}).range(0,99)),
      read(client.rpc("proxiti_commercial_summary"))
@@ -411,7 +417,8 @@ function renderTransitions(q,expired){
    ["cancelled","Cancelar proposta"]]:[];
  for(const [next,label] of options){
    const btn=make("button",label,next==="issued"||next==="accepted"?"primary":"secondary");
-   btn.type="button";btn.disabled=next==="accepted"&&expired;
+   btn.type="button";btn.disabled=expired&&["accepted","declined"].includes(next);
+   if(btn.disabled)btn.title="Proposta vencida: não registre aceite/recusa fora da validade; emita nova proposta ou cancele/encerre esta.";
    btn.addEventListener("click",()=>{
      const form=el("commercial-transition-form");if(!form.reportValidity())return;
      const channel=el("commercial-confirmation-channel").value,

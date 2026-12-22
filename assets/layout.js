@@ -20,7 +20,7 @@ function closeMobile(){
 function choose(view,scroll=false){
  const target=nav.find(n=>n.dataset.sideView===view&&!n.hidden);
  if(!target)return;
- current=view;
+ current=view;document.body.dataset.view=view;
  for(const n of nav){n.classList.toggle("selected",n.dataset.sideView===view);
    n.setAttribute("aria-current",n.dataset.sideView===view?"page":"false");}
  const overview=view==="overview",profile=view==="profile";
@@ -117,6 +117,12 @@ el("mobile-nav-toggle").addEventListener("click",()=>{
  el("mobile-nav-toggle").setAttribute("aria-expanded",String(open));
 });
 document.addEventListener("keydown",e=>{if(e.key==="Escape")closeMobile()});
+// Formulario recolhido abre quando a acao e editar/cadastrar algo nele.
+document.addEventListener("click",e=>{
+ const btn=e.target.closest("button");if(!btn)return;
+ if(/^(Editar|Cadastrar|Novo|Nova|Adicionar|Publicar|Relacionar|Oferecer)/.test(btn.textContent.trim()))
+   for(const d of document.querySelectorAll("details.form-collapse"))d.open=true;
+});
 document.addEventListener("proxiti-session-ready",activate);
 document.addEventListener("proxiti-session-ended",reset);
 document.addEventListener("proxiti-navigation-updated",()=>{if(ready)requestAnimationFrame(syncNav)});

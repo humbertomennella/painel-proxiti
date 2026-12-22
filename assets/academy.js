@@ -306,9 +306,15 @@ function render(){
  if(!entries.length)list.append(make("p",fetching?"Consultando os materiais autorizados…":
    hasMore?"Nenhum material nesta página. Carregue a próxima.":"Nenhum material para os filtros atuais.",
    "ops-muted"));
- for(const item of entries)list.append(card(item,generation,s));
- el("training-search-status").textContent=entries.length+" material"+
-   (entries.length===1?"":"is")+" carregado"+(entries.length===1?"":"s")+
+ // Ordem numerica do titulo (01, 02...) dentro da categoria; sem numero
+ // vai depois, por titulo. Selo de categoria ja vai em cada cartao.
+ const numOf=item=>{const m=String(item.title||"").match(/^\s*(\d{1,3})\b/);
+  return m?Number(m[1]):Number.POSITIVE_INFINITY;};
+ const ordered=[...entries].sort((a,b)=>
+  String(a.category||"Geral").localeCompare(String(b.category||"Geral"),"pt-BR")||
+  numOf(a)-numOf(b)||String(a.title||"").localeCompare(String(b.title||""),"pt-BR"));
+ for(const item of ordered)list.append(card(item,generation,s));
+ el("training-search-status").textContent=entries.length+" "+(entries.length===1?"material carregado":"materiais carregados")+
    (hasMore?" · há mais resultados":"");
  el("training-load-more").hidden=!hasMore;
  el("training-load-more").disabled=fetching;

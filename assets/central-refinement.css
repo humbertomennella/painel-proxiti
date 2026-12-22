@@ -237,3 +237,27 @@ html[data-theme] body.workspace-mode #profile-section>.profile-page-head{
  html[data-theme] body.workspace-mode .central-page-hero-copy p{margin-bottom:0}
  html[data-theme] body.workspace-mode #overview-home .overview-banner{min-height:0;padding:18px}
 }
+
+/* Lote E largura estreita/textos/formularios (auditoria 22/12 itens 7-9):
+   menu nao cobre a operacao, itens alcancaveis, sem quebra de palavra,
+   aba nao cortada, saudacao/busca so no Inicio. */
+html[data-theme] body.workspace-mode:not([data-view="overview"]) :is(.panel-head-greeting,.central-global-search){display:none!important}
+html[data-theme] body.workspace-mode .side-label{overflow-wrap:normal;word-break:normal;hyphens:none;white-space:normal}
+html[data-theme] body.workspace-mode :is(.ticket-metrics,.ticket-quick-filters,.ops-tabs){overflow-x:auto;scrollbar-width:thin;flex-wrap:nowrap}
+html[data-theme] body.workspace-mode :is(.ticket-metric,.ticket-filter){flex:0 0 auto;white-space:nowrap}
+html[data-theme] body.workspace-mode details.form-collapse{border:1px solid var(--px-line,#d8dee8);border-radius:12px;padding:10px 14px;margin:12px 0}
+html[data-theme] body.workspace-mode details.form-collapse>summary{cursor:pointer;font-weight:700;padding:4px 0}
+html[data-theme] body.workspace-mode details.form-collapse:not([open])>form{display:none}
+html[data-theme] body.workspace-mode .danger-zone{border:1px solid #c0392b55;border-radius:12px;padding:10px 14px;margin:14px 0}
+html[data-theme] body.workspace-mode .danger-zone>summary{cursor:pointer;font-weight:700;color:#b03a2e}
+@media(max-width:930px){
+ html[data-theme] body.workspace-mode .app-sidebar{width:min(80vw,272px);max-width:272px;overflow-y:auto}
+ html[data-theme] body.workspace-mode .panel.mobile-side-open .app-sidebar{width:min(80vw,272px)}
+ html[data-theme] body.workspace-mode .panel-head{flex-wrap:wrap;gap:8px}
+ html[data-theme] body.workspace-mode .central-page-hero-copy h2{overflow-wrap:normal;word-break:normal}
+}
+@media(max-width:560px){
+ html[data-theme] body.workspace-mode .app-sidebar{width:min(84vw,272px)}
+ html[data-theme] body.workspace-mode .ops-view{padding:12px}
+ html[data-theme] body.workspace-mode :is(h2,h3,h4){overflow-wrap:normal;word-break:normal;hyphens:none}
+}
