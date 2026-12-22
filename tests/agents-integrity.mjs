@@ -13,9 +13,9 @@ const sql = get("supabase/agents_control_v1.sql");
 // Sintaxe, carregamento e CSS equilibrado com layout móvel.
 new Script(modelJs, { filename: "assets/agents-model.js" });
 new Script(js, { filename: "assets/agents.js" });
-assert(html.includes('src="./assets/agents-model.js?v=20261222-8"'), "Modelo de agentes não carregado");
-assert(html.includes('src="./assets/agents.js?v=20261222-7"'), "Sala de agentes não carregada");
-assert(html.includes('href="./assets/agents.css?v=20261222-6"'), "Estilos de agentes não carregados");
+assert(html.includes('src="./assets/agents-model.js?v=20261222-9"'), "Modelo de agentes não carregado");
+assert(html.includes('src="./assets/agents.js?v=20261222-8"'), "Sala de agentes não carregada");
+assert(html.includes('href="./assets/agents.css?v=20261222-7"'), "Estilos de agentes não carregados");
 for (const path of ["assets/agents-model.js", "assets/agents.js", "assets/agents.css"])
   assert(existsSync(new URL("../" + path, import.meta.url)), path + " ausente");
 assert.equal((css.match(/{/g) || []).length, (css.match(/}/g) || []).length, "CSS de agentes desbalanceado");
@@ -168,7 +168,7 @@ assert(!JSON.stringify(busy).includes("rascunho\""), "Sala vazou texto de rascun
 
 // ---- Lote 3: fila derivada, guardião, normalizadores e SQL ----
 const { deriveDecisions, honestyFlags, classifyBackendError, backendStateText, isTestTicket, describeActivity,
-  normalizeSettings, normalizeDecisions, normalizeActivity, catalog } =
+  normalizeSettings, normalizeDecisions, normalizeActivity, catalog, mergeDecisions, deriveAlerts } =
   sandbox.module.exports;
 const queue = deriveDecisions({
   now,
@@ -404,9 +404,11 @@ const p0ByKey = Object.fromEntries(p0.departments.flatMap(d => d.agents).map(a =
 assert.equal(p0ByKey.triador.state, "ready", "Teste não pode acender demanda real");
 assert.match(p0ByKey.faxina.pending, /1 chamado marcado como teste/);
 const p0Dept = Object.fromEntries(p0.departments.map(d => [d.key, d]));
-assert(p0Dept.marketing.unlock.some(u => /provedor de e-mail/i.test(u.item) && /Humberto/.test(u.owner)));
-assert(p0Dept.marketing.unlock.some(u => /ticket-evidence/.test(u.item) && /GPT/.test(u.owner)));
-assert(p0Dept.marketing.unlock.some(u => /@proxi_ti/.test(u.item)));
+/* Lote 6: Marketing cuida exatamente de site + @proxi_ti; e-mail e
+   bucket são destrave de Operações/Entrega, não dele. */
+assert(p0Dept.marketing.unlock.some(u => /proxiti_pageview/.test(u.item) && /GPT/.test(u.owner)));
+assert(p0Dept.marketing.unlock.some(u => /@proxi_ti/.test(u.item) && /Humberto/.test(u.owner)));
+assert(!p0Dept.marketing.unlock.some(u => /provedor de e-mail|ticket-evidence/i.test(u.item)));
 assert(p0Dept.financeiro.unlock.some(u => /vencimento\/recorrência/.test(u.item)));
 assert(p0Dept.financeiro.unlock.some(u => /Pix/.test(u.item) && /Humberto/.test(u.owner)));
 assert(p0Dept.financeiro.unlock.some(u => /CNPJ/.test(u.item)));
@@ -457,3 +459,61 @@ assert.equal(lote5Activity[1].object, "Chamado de origem fora dos registros carr
 assert.equal(lote5Activity[2].object, "Sem objeto vinculado registrado");
 assert(js.includes("source_type,source_id,decision_id"), "Histórico deve ler a origem");
 console.log("Lote 5 agentes: histórico com objeto/cliente e ausência declarada verificados.");
+
+/* Lote 6: heartbeat, alertas, fila única ordenada, Marketing/Financeiro
+   com checklist dono/pacote/próximo passo, histórico resultado/evidência. */
+const lote6Now = Date.parse("2026-12-22T13:00:00Z");
+const lote6 = derive({ now: lote6Now, tickets: [], quotes: [], summary: {},
+  appointments: [], reports: [], tasks: [], declaredPayments: { count: 0 },
+  evidence: { count: 0 }, quoteItems: [], payments: [], siteContent: null,
+  failures: ["siteContent"] });
+const byKey6 = Object.fromEntries(lote6.departments.flatMap(d => d.agents.map(a => [a.key, a])));
+assert.match(byKey6["guardiao-site"].heartbeat.error, /erro nesta leitura: blocos do site/);
+assert.match(byKey6["guardiao-site"].heartbeat.next, /não ativado nesta leitura/);
+assert.match(byKey6.notificador.heartbeat.next, /não ativado — aguardando desbloqueio/);
+assert.match(byKey6["piloto-whatsapp"].heartbeat.next, /não ativado/);
+assert.match(byKey6.triador.heartbeat.next, /ao abrir ou atualizar a sala/);
+assert.equal(byKey6.triador.heartbeat.error, "sem erro nesta leitura");
+const marketing6 = lote6.departments.find(d => d.key === "marketing");
+assert.match(marketing6.subtitle, /exatamente de duas frentes: o site e o Instagram @proxi_ti/);
+assert(marketing6.unlock.every(u => u.owner && u.next), "Marketing sem dono/próximo passo");
+assert(!marketing6.unlock.some(u => /provedor de e-mail|ticket-evidence/i.test(u.item)),
+  "Marketing não pode listar destrave que não é dele (e-mail/bucket)");
+const financeiro6 = lote6.departments.find(d => d.key === "financeiro");
+assert.match(financeiro6.subtitle, /Nunca move dinheiro, nunca confirma pagamento/);
+assert(financeiro6.unlock.every(u => u.owner && u.next), "Financeiro sem dono/próximo passo");
+const alerts6 = deriveAlerts({ now: lote6Now,
+  tickets: [{ id: "a", reference: 7, status: "new", subject: "PC lento",
+    created_at: "2026-12-14T12:00:00Z", updated_at: "2026-12-14T12:00:00Z" },
+    { id: "t", reference: 8, status: "new", subject: "TESTE — IGNORAR",
+      created_at: "2026-12-01T12:00:00Z", updated_at: "2026-12-01T12:00:00Z" }],
+  quotes: [{ id: "q", reference: 3, status: "issued", valid_until: "2026-12-20" }],
+  appointments: [{ status: "planned", starts_at: "2026-12-20T12:00:00Z" }],
+  failures: ["fila registrada de decisões (não verificado — fonte/tabela ausente)"] });
+assert(alerts6.some(a => /Triagem vencida.*#7/.test(a.text)), "alerta de triagem vencida ausente");
+assert(alerts6.some(a => /Chamado parado.*#7/.test(a.text)), "alerta de parado ausente");
+assert(!alerts6.some(a => /#8/.test(a.text)), "chamado de teste não entra em alerta");
+assert(alerts6.some(a => /Proposta vencida/.test(a.text)), "alerta de proposta ausente");
+assert(alerts6.some(a => /Rotina\/fonte falhada/.test(a.text) && /nunca zero/.test(a.text)),
+  "rotina falhada deve alertar sem virar zero");
+const merged6 = mergeDecisions(
+  normalizeDecisions([{ id: "d1", agent_key: "rascunhista", kind: "reply_draft",
+    title: "Rascunho", payload: { text: "oi" }, source_type: "ticket", source_id: "a",
+    status: "pending", created_at: "2026-12-21T12:00:00Z" }], lote6Now),
+  deriveDecisions({ now: lote6Now, tickets: [], quotes: [],
+    declaredRows: [{ ticket_id: "a", created_at: "2026-12-22T12:00:00Z" }] }));
+assert.equal(merged6[0].kind, "payment_declared", "fila única ordena por risco, não por origem");
+assert.equal(merged6[1].ageDays, 1, "idade do item registrado derivada");
+const hist6 = normalizeActivity([{ id: 1, agent_key: "rascunhista",
+  action: "decision_approve", summary: "Aprovado", source_type: "ticket",
+  source_id: "a", decision_id: "d1", created_at: "2026-12-22T12:00:00Z" }],
+  { tickets: [{ id: "a", reference: 7, customer_name: "Cliente", subject: "PC lento" }], quotes: [] });
+assert.equal(hist6[0].outcome, "aprovado por você");
+assert.match(hist6[0].evidence, /fila de decisões/);
+assert.match(hist6[0].object, /Chamado #7 · cliente Cliente/);
+assert(html.includes('id="agents-alerts"'), "seção de alertas ausente");
+assert(js.includes("Ocultar nesta leitura") && js.includes("não registra decisão"),
+  "ocultar derivado deve declarar que não registra decisão");
+assert(js.includes("permitir aqui não ativa agente bloqueado/offline"),
+  "interruptor não pode fingir ativar bloqueado");
+console.log("Lote 6 agentes: heartbeat última/próxima/erro, alertas parado/vencendo/falhado, fila única ordenada, Marketing só site+@proxi_ti e Financeiro sem mover dinheiro com checklist dono/pacote/próximo passo, histórico com resultado/evidência verificados.");

@@ -46,7 +46,7 @@
     const host = el("agents-decisions");
     host.replaceChildren();
     const note = el("agents-decisions-note");
-    const items = [...(tableItems || []), ...derived];
+    const items = model.mergeDecisions(tableItems, derived);
     const registered = tableState === "ok" ? (tableItems || []).length : null;
     if (tableState === "ok") {
       note.textContent = "Fila registrada lida: " + registered +
@@ -122,7 +122,15 @@
         const open = make("button", "Abrir na tela de origem", "primary");
         open.type = "button";
         open.addEventListener("click", () => window.PROXITI_OPEN_VIEW?.(item.view));
-        actions.append(open);
+        const hide = make("button", "Ocultar nesta leitura", "secondary");
+        hide.type = "button";
+        hide.title = "Só esconde o cartão agora; não registra decisão nem descarta o item";
+        hide.addEventListener("click", () => {
+          card.remove();
+          feedback("Item ocultado só nesta leitura. Nada foi aprovado, descartado ou registrado: " +
+            "ele volta na próxima leitura enquanto existir na origem.");
+        });
+        actions.append(open, hide);
         card.append(actions);
       }
       if (item.origin === "table" && item.view) {
@@ -273,6 +281,8 @@
   }
 
   function agentToggle(item, settings) {
+    // Lote 6: interruptor nunca ativa agente bloqueado/offline; ele só
+    // permite/bloqueia rotina que já consulta o controle.
     const wrap = make("label", "", "agents-toggle");
     const input = make("input");
     input.type = "checkbox";
@@ -284,7 +294,11 @@
     const text = make("span", !settings
       ? "Liga/desliga não verificado nesta leitura"
       : !known ? "Sem linha de controle para este agente"
-      : known.enabled ? "Permitido trabalhar" : "Desligado por você");
+      : (known.enabled ? "Permitido trabalhar" : "Desligado por você") +
+        (known.reason ? " · " + known.reason : "") +
+        (known.updatedAt ? " · desde " + stamp(Date.parse(known.updatedAt)) : "") +
+        (item.state === "blocked" || item.state === "offline"
+          ? " · permitir aqui não ativa agente bloqueado/offline" : ""));
     wrap.append(input, text);
     return wrap;
   }
@@ -313,7 +327,37 @@
         make("span", agentName(entry.agentKey), "agents-history-agent"),
         make("span", (entry.actionLabel && entry.actionLabel !== entry.summary
           ? entry.actionLabel + " — " : "") + entry.summary +
-          (entry.object ? " · " + entry.object : ""), "agents-history-summary"));
+          (entry.object ? " · " + entry.object : "") +
+          (entry.outcome ? " · resultado: " + entry.outcome : "") +
+          (entry.evidence ? " · " + entry.evidence : ""), "agents-history-summary"));
+      list.append(row);
+    }
+    host.append(list);
+  }
+
+  // ---- Lote 6: alertas consolidados (parado/vencendo/falhado) ----
+  function renderAlerts(alerts) {
+    const host = el("agents-alerts");
+    host.replaceChildren();
+    if (!alerts) {
+      host.append(make("p", "Alertas ainda não derivados: leitura não realizada.", "agents-empty"));
+      return;
+    }
+    if (!alerts.length) {
+      host.append(make("p", "Nenhum alerta derivado dos registros lidos: nada parado, " +
+        "vencendo ou falhado nesta leitura.", "agents-empty"));
+      return;
+    }
+    const list = make("ul", "", "agents-routine-lines");
+    for (const alert of alerts) {
+      const row = make("li", "", "agents-routine-line agents-sev-" + alert.severity);
+      if (alert.view) {
+        const button = make("button", alert.text, "agents-routine-link");
+        button.type = "button";
+        button.title = "Abrir a tela de origem";
+        button.addEventListener("click", () => window.PROXITI_OPEN_VIEW?.(alert.view));
+        row.append(button);
+      } else row.append(make("span", alert.text));
       list.append(row);
     }
     host.append(list);
@@ -333,6 +377,7 @@
       item.append(button);
       summary.append(item);
     }
+    renderAlerts(extra.alerts);
     renderDecisions(extra.derived, extra.tableItems, extra.decisionsState);
     renderRoutines(extra.routines);
     const settings = renderControl(extra.settings, extra.settingsState);
@@ -354,7 +399,8 @@
         box.append(make("strong", "Aguardando desbloqueio — o que destrava, e de quem é:"));
         const list = make("ul", "", "agents-unlock-list");
         for (const entry of department.unlock)
-          list.append(make("li", entry.item + " · Dono: " + entry.owner + "."));
+          list.append(make("li", entry.item + " · Dono/pacote: " + entry.owner +
+            (entry.next ? " · Próximo passo: " + entry.next + "." : ".")));
         box.append(list);
         card.append(box);
       }
@@ -367,6 +413,8 @@
         row.append(top, make("p", item.does, "agents-does"),
           make("p", item.pending, "agents-pending"),
           make("p", item.lastActivity, "agents-last"),
+          make("p", "Heartbeat: próxima execução " + item.heartbeat.next +
+            " · " + item.heartbeat.error + ".", "agents-heartbeat"),
           make("p", item.lock, "agents-lock"));
         if (item.note) row.append(make("p", item.note, "agents-note"));
         row.append(agentToggle(item, settings));
@@ -378,6 +426,7 @@
   }
 
   const idleExtra = state => ({
+    alerts: null,
     derived: [], routines: model.deriveRoutines({ now: Date.now() }),
     tableItems: null, decisionsState: state,
     settings: null, settingsState: state, activity: null, activityState: state
@@ -466,6 +515,15 @@
         ["prova de auto-resposta", autoReplyProbe]
       ].filter(([, value]) => value.data === null)
         .map(([name, value]) => name + " (" + reason(value) + ")");
+      const failureKeys = [
+        ["tickets", tickets], ["quotes", quotes], ["summary", summary],
+        ["appointments", appointments], ["reports", reports], ["tasks", tasks],
+        ["declared", declaredRows], ["evidence", evidenceRows],
+        ["quoteItems", quoteItems], ["payments", payments],
+        ["siteContent", siteContent], ["decisions", decisionsProbe],
+        ["settings", settingsProbe], ["activity", activityProbe],
+        ["autoReply", autoReplyProbe]
+      ].filter(([, value]) => value.data === null).map(([key]) => key);
       const routineInput = {
         now: Date.now(), tickets: tickets.data, quotes: quotes.data,
         summary: summary.data, appointments: appointments.data,
@@ -478,7 +536,7 @@
       const backendState = [decisionsProbe, settingsProbe, activityProbe]
         .find(item => item.state !== "ok")?.state || "ok";
       render(model.derive({
-        ...routineInput, now,
+        ...routineInput, now, failures: failureKeys,
         declaredPayments: marker(declaredRows.data), evidence: marker(evidenceRows.data),
         autoReplies: Array.isArray(autoReplyProbe.data)
           ? { count: autoReplyProbe.data.length, latestAt: autoReplyProbe.data[0]?.muse_auto_replied_at || null }
@@ -493,11 +551,15 @@
           ? " Fontes não verificadas nesta leitura (nunca exibidas como zero): " +
             failed.join("; ") + "."
           : ""), {
+        alerts: model.deriveAlerts({
+          now, tickets: tickets.data, quotes: quotes.data,
+          appointments: appointments.data, failures: failed
+        }),
         derived: model.deriveDecisions({
           now, tickets: tickets.data, quotes: quotes.data, declaredRows: declaredRows.data
         }),
         routines: model.deriveRoutines({ ...routineInput, now }),
-        tableItems: model.normalizeDecisions(decisionsProbe.data),
+        tableItems: model.normalizeDecisions(decisionsProbe.data, now),
         decisionsState: decisionsProbe.state,
         settings: model.normalizeSettings(settingsProbe.data),
         settingsState: settingsProbe.state,
