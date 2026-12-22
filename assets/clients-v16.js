@@ -10,6 +10,9 @@ const text=(v,fallback="")=>String(v??fallback);
 const fmtDate=v=>v?new Date(v).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"—";
 const money=v=>v===null||v===undefined||v===""||!Number.isFinite(Number(v))?"—":
  new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(Number(v)/100);
+const isTestTicket=t=>/\btestes?\b/i.test(String(t?.subject||""))||
+ /\btestes?\b/i.test(String(t?.customer_name||""))||
+ /teste\s*[—-]\s*ignorar/i.test(String(t?.subject||"")+" "+String(t?.customer_name||""));
 const ticketStatus={new:"Aberto",triage:"Em triagem",in_progress:"Em atendimento",
  waiting_customer:"Aguardando cliente",resolved:"Resolvido",closed:"Encerrado"};
 function make(tag,value,cls){const n=document.createElement(tag);if(value!==undefined&&value!==null)n.textContent=String(value);if(cls)n.className=cls;return n;}
@@ -66,7 +69,7 @@ function renderRegistry(){
 }
 function renderLinkChoices(){
  setOptions(el("clients-v16-link-client"),state.clients.filter(c=>c.status==="active"),"Selecione um cliente ativo",c=>c.display_name+(c.email?" · "+c.email:""));
- setOptions(el("clients-v16-link-ticket"),state.tickets.filter(t=>!t.client_id),"Selecione um chamado sem vínculo",t=>"#"+t.reference+" · "+t.customer_name+" · "+t.subject);
+ setOptions(el("clients-v16-link-ticket"),state.tickets.filter(t=>!t.client_id&&!isTestTicket(t)),"Selecione um chamado sem vínculo",t=>"#"+t.reference+" · "+t.customer_name+" · "+t.subject);
 }
 function editClient(id){
  const c=state.clients.find(x=>x.id===id);if(!c)return;
@@ -89,7 +92,9 @@ async function openDetail(id){
   if(!valid(client,uid,epoch)||state.selected!==id)return;
   summary.replaceChildren();
   const count=v=>v===null||v===undefined||!Number.isFinite(Number(v))?"—":Number(v);
-  const metrics=[["Chamados vinculados",count(data.tickets)],["Chamados abertos",count(data.open_tickets)],["Orçamentos",count(data.quotes)],["Propostas aceitas",money(data.accepted_cents)],["Recebido líquido registrado",money(data.received_cents)]];
+  const moneyOrManual=v=>v===null||v===undefined||!Number.isFinite(Number(v))?"—":
+   Number(v)===0?"sem lançamento manual":money(v);
+  const metrics=[["Chamados vinculados",count(data.tickets)],["Chamados abertos",count(data.open_tickets)],["Orçamentos",count(data.quotes)],["Propostas aceitas",moneyOrManual(data.accepted_cents)],["Recebido líquido registrado",moneyOrManual(data.received_cents)]];
   for(const [label,value] of metrics){const a=make("article");a.append(make("span",label),make("strong",value));summary.append(a);}
   const ticketsHost=el("clients-v16-tickets");ticketsHost.replaceChildren();
   const linked=state.tickets.filter(t=>t.client_id===id);

@@ -22,8 +22,9 @@
   const plural = (count, one, many) => count + " " + (count === 1 ? one : many);
   // P0: chamado de teste nunca entra em contagem/fila real; só a faxina o
   // lista. Ocultar é filtro de exibição, nunca exclusão de dado.
-  const isTestTicket = t => /\bteste\b/i.test(String(t?.subject || "")) ||
-    /teste\s*[—-]\s*ignorar/i.test(String(t?.customer_name || ""));
+  const isTestTicket = t => /\btestes?\b/i.test(String(t?.subject || "")) ||
+    /\btestes?\b/i.test(String(t?.customer_name || "")) ||
+    /teste\s*[—-]\s*ignorar/i.test(String(t?.subject || "") + " " + String(t?.customer_name || ""));
   // Lote 4: prazo da triagem gratuita = 2 dias úteis (seg–sex; feriado não
   // é conhecido aqui e isso é declarado na saída, nunca fingido).
   const endOfDay = ms => { const d = new Date(ms); d.setHours(23, 59, 59, 999); return d.getTime(); };

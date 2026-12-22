@@ -118,6 +118,7 @@ function renderRecent(items){
      "Aberto em "+created.toLocaleDateString("pt-BR",{day:"2-digit",month:"2-digit",year:"numeric"})+
      " às "+created.toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}):"";
    btn.append(ref,status,subject,node("small","",date));
+   if(ticket.riskLabel)btn.append(node("small","overview-recent-risk",ticket.riskLabel));
    btn.addEventListener("click",()=>document.dispatchEvent(
      new CustomEvent("proxiti-overview-open-ticket",{detail:{id:ticket.id}})));
    area.append(btn);
@@ -126,7 +127,9 @@ function renderRecent(items){
 function render(data){
  if(!canTickets||!data||!Number.isFinite(data.open)||!Array.isArray(data.recent))return;
  hasData=true;latest=data;
- const content={unread:data.unread,open:data.open,progress:data.progress,waiting:data.waiting,
+ const content={unread:data.unread,unreadActive:data.unreadActive,unreadResolved:data.unreadResolved,
+   open:data.open,progress:data.progress,waiting:data.waiting,overdue:data.overdue,nextStep:data.nextStep,
+   testCount:data.testCount,
    active:data.active,recent:data.recent,resume:data.resume,messagesAllowed:data.messagesAllowed,
    messagesAvailable:data.messagesAvailable,sampleSize:data.sampleSize};
  const signature=JSON.stringify(content),time=Number(data.at)||Date.now();
@@ -141,11 +144,15 @@ function render(data){
  el("overview-metric-unread-label").textContent=data.messagesAllowed?"Pendências não lidas":"Novos chamados não lidos";
  el("overview-metric-unread-description").textContent=!data.messagesAvailable?
    "A verificação de leitura está temporariamente incompleta":
-   data.messagesAllowed?"Chamados novos ou com resposta do cliente":"Novos chamados ainda não visualizados";
+   data.unread===null?"Escopo: ativos e resolvidos aguardando leitura; encerrados e testes fora":
+   "Escopo: "+data.unreadActive+" em ativos + "+data.unreadResolved+
+   " em resolvidos aguardando leitura; encerrados e testes fora";
  el("overview-data-note").textContent="Resumo de "+data.sampleSize+
-   (data.sampleSize===1?" chamado":" chamados")+" acessíveis, entre os "+data.sampleLimit+
-   " mais recentes. Não representa um total histórico da operação.";
+   (data.sampleSize===1?" chamado real":" chamados reais")+" acessíveis, entre os "+data.sampleLimit+
+   " mais recentes"+(data.testCount?"; "+data.testCount+" chamado(s) de teste fora de todos os números e listas desta tela":"")+
+   ". Não representa um total histórico da operação.";
  const primary=el("overview-primary-action"),label=primary.querySelector("span:not(.overview-action-count)");
+ delete primary.dataset.nextTicketId;
  if(data.unread===null){
    label.textContent="Consultar a fila";primary.dataset.overviewFilter="all";
    el("overview-banner-title").textContent="Seu trabalho, com o contexto preservado.";
@@ -153,23 +160,24 @@ function render(data){
    el("overview-hero-state").textContent="Conferência parcial da fila";
    el("overview-hero-detail").textContent="Use Atualizar agora para revisar os números.";
    el("overview-next-text").textContent="A lista pode conter novidades ainda não contabilizadas.";
- }else if(data.unread>0){
-   label.textContent="Ver pendências";primary.dataset.overviewFilter="unread";
-   el("overview-banner-title").textContent="Seus atendimentos, sem perder o contexto.";
-   el("overview-guidance").textContent=data.unread===1?
-     "Há um atendimento com novidade para revisar. Abra a pendência e continue de onde parou.":
-     "Há "+data.unread+" atendimentos com novidades para revisar. Seu histórico e seus rascunhos continuam disponíveis.";
-   el("overview-hero-state").textContent=data.unread===1?"1 atendimento pede revisão":data.unread+" atendimentos pedem revisão";
-   el("overview-hero-detail").textContent="As novidades estão destacadas na fila, sem interromper o trabalho atual.";
-   el("overview-next-text").textContent="Chamados com novidades aparecem primeiro. Escolha um atendimento para continuar.";
- }else if(data.active>0){
-   label.textContent="Acompanhar chamados";primary.dataset.overviewFilter="all";
-   el("overview-banner-title").textContent="Sua operação está organizada.";
-   el("overview-guidance").textContent="Você tem "+data.active+" "+(data.active===1?"chamado ativo":"chamados ativos")+
-     " nesta lista. Acompanhe cada etapa sem perder o atendimento.";
-   el("overview-hero-state").textContent="Nenhuma pendência não lida";
-   el("overview-hero-detail").textContent="Há atendimentos em curso. A fila continua sendo sincronizada.";
-   el("overview-next-text").textContent="Escolha um chamado em andamento ou consulte seus outros recursos.";
+ }else if(data.nextStep){
+   const step=data.nextStep;
+   label.textContent="Abrir próximo passo #"+step.reference;
+   primary.dataset.overviewFilter="all";primary.dataset.nextTicketId=step.id;
+   el("overview-banner-title").textContent=data.overdue>0?
+     "Há SLA vencido — comece pelo chamado #"+step.reference+".":
+     "Próximo passo: chamado #"+step.reference+".";
+   el("overview-guidance").textContent="Próximo passo único: "+step.action+
+     " no chamado #"+step.reference+" ("+step.subject+"). Dono: "+step.owner+
+     ". Prazo: "+(step.riskLabel||"sem prazo de SLA aplicável nesta etapa")+".";
+   el("overview-hero-state").textContent=data.overdue>0?
+     data.overdue+(data.overdue===1?" chamado real com SLA vencido":" chamados reais com SLA vencido"):
+     data.unread>0?(data.unread===1?"1 atendimento pede revisão":data.unread+" atendimentos pedem revisão"):
+     data.active+" "+(data.active===1?"chamado ativo":"chamados ativos")+" sem SLA vencido nesta leitura";
+   el("overview-hero-detail").textContent="Dono do próximo passo: "+step.owner+
+     ". Prazo: "+(step.riskLabel||"sem prazo de SLA aplicável nesta etapa")+".";
+   el("overview-next-text").textContent="Ordenado por SLA/risco, sem chamados de teste. Primeiro: #"+
+     step.reference+" — "+(step.riskLabel||statuses[step.status]||"em acompanhamento")+".";
  }else{
    label.textContent="Consultar a fila";primary.dataset.overviewFilter="all";
    el("overview-banner-title").textContent="Tudo preparado para o próximo atendimento.";
@@ -220,6 +228,9 @@ for(const control of root.querySelectorAll("[data-overview-view]")){
    if(control.hidden)return;
    const view=control.dataset.overviewView;
    if(view==="tickets"&&!canTickets)return;
+   if(control.dataset.nextTicketId){
+     document.dispatchEvent(new CustomEvent("proxiti-overview-open-ticket",
+       {detail:{id:control.dataset.nextTicketId}}));return;}
    window.PROXITI_OPEN_VIEW?.(view);
    const filter=control.dataset.overviewFilter;
    if(view==="tickets"&&filter){

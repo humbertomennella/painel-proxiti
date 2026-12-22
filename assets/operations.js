@@ -89,8 +89,9 @@
   // P0: chamado de teste fica oculto por padrão (filtro visível mostra);
   // ocultar é exibição, nunca exclusão. Prioridade: prazo do mini-mapa
   // (2 dias úteis) vencido/vencendo, parado >48h, escalonado, idade.
-  const isTestTicket=t=>/\bteste\b/i.test(String(t?.subject||""))||
-    /teste\s*[—-]\s*ignorar/i.test(String(t?.customer_name||""));
+  const isTestTicket=t=>/\btestes?\b/i.test(String(t?.subject||""))||
+    /\btestes?\b/i.test(String(t?.customer_name||""))||
+    /teste\s*[—-]\s*ignorar/i.test(String(t?.subject||"")+" "+String(t?.customer_name||""));
   const businessDeadline=ms=>{if(!Number.isFinite(ms))return null;
     const d=new Date(ms);d.setHours(12,0,0,0);let left=2;
     while(left>0){d.setDate(d.getDate()+1);if(d.getDay()!==0&&d.getDay()!==6)left--;}
@@ -328,7 +329,8 @@
     const summary=window.PROXITI_OVERVIEW_MODEL.summarize(state.tickets,{
       seen:seenTicket,unread:unreadMessages,canReadMessages:can("chat"),
       messagesReady:state.messageReady,readIssue:state.readIssue||state.messagesCapped,
-      activeId:state.active?.id,at:Date.now(),sampleLimit:100
+      activeId:state.active?.id,at:Date.now(),sampleLimit:100,
+      ownerName:id=>state.staff.find(x=>x.id===id)?.display_name||null
     });
     window.PROXITI_OVERVIEW_SNAPSHOT={userId:state.user.id,detail:summary};
     document.dispatchEvent(new CustomEvent("proxiti-overview-updated",{detail:summary}));
@@ -349,7 +351,12 @@
     el("ticket-metric-resolved").textContent=String(count(t=>t.status==="resolved"));
     el("ticket-metric-closed").textContent=String(count(t=>t.status==="closed"));
     el("ticket-filter-all-count").textContent=String(real.length);
-    el("ticket-filter-unread-count").textContent=String(real.filter(hasAttention).length);
+    const unreadReal=real.filter(hasAttention);
+    el("ticket-filter-unread-count").textContent=String(unreadReal.length);
+    const unreadBtn=document.querySelector('[data-ticket-filter="unread"]');
+    if(unreadBtn)unreadBtn.title="Não lidos: "+unreadReal.filter(t=>isOpen(t)).length+
+      " em chamados ativos + "+unreadReal.filter(t=>t.status==="resolved").length+
+      " em resolvidos aguardando leitura; encerrados e testes fora da contagem.";
     for(const node of document.querySelectorAll("[data-ticket-filter]")){
       const active=node.dataset.ticketFilter===state.ticketFilter;
       node.classList.toggle("active",active);node.setAttribute("aria-pressed",String(active));
@@ -363,8 +370,12 @@
     const toggle=el("ticket-show-tests");
     if(toggle){toggle.hidden=!testCount&&!state.showTestTickets;
       toggle.textContent=state.showTestTickets?
-        "Ocultar chamados de teste ("+testCount+")":
-        "Mostrar chamados de teste ocultos ("+testCount+")";
+        "Testes visíveis — ocultar ("+testCount+")":
+        "Mostrar testes ocultos ("+testCount+")";
+      const note=el("ticket-test-note");
+      if(note)note.textContent="Ordem: prazo do mini-mapa (2 dias úteis), parado há mais de 48h, escalonado e idade. "+
+        (state.showTestTickets?"Testes VISÍVEIS nesta lista, separados no fim e fora de todas as contagens reais; ocultar é só filtro, nada é apagado.":
+        "Testes ocultos por padrão e fora de todas as contagens reais; mostrar é só filtro, nada é apagado.");
       toggle.setAttribute("aria-pressed",String(state.showTestTickets));}
     const rows=state.tickets.filter(t=>{
       if(isTestTicket(t)&&!state.showTestTickets)return false;
@@ -414,9 +425,12 @@
       if(isTestTicket(t))foot.append(elem("span","TESTE","ticket-inbox-domestic"));
       card.replaceChildren(top,subject,foot);item.append(card);list.append(item);
     }
+    const realRows=rows.filter(t=>!isTestTicket(t)).length;
+    const testRows=rows.length-realRows;
     el("ticket-table-result").textContent=!state.ticketsReady?"não verificado":
-      rows.length+" de "+state.tickets.filter(t=>!isTestTicket(t)).length+" reais"+
-      (testCount?" · "+testCount+" teste(s) "+(state.showTestTickets?"visível(is)":"oculto(s)"):"");
+      realRows+" de "+state.tickets.filter(t=>!isTestTicket(t)).length+" reais"+
+      (testCount?" · "+testCount+" teste(s) "+(state.showTestTickets?
+        "visível(is) ("+testRows+" nesta lista, fora da contagem real)":"oculto(s)"):"");
   }
   async function checkNewMessages(){
     if(!state.db||!can("chat")||!can("tickets_view"))return;
