@@ -14,8 +14,8 @@ const sql = get("supabase/agents_control_v1.sql");
 new Script(modelJs, { filename: "assets/agents-model.js" });
 new Script(js, { filename: "assets/agents.js" });
 assert(html.includes('src="./assets/agents-model.js?v=20261222-13"'), "Modelo de agentes não carregado");
-assert(html.includes('src="./assets/agents.js?v=20261222-11"'), "Sala de agentes não carregada");
-assert(html.includes('href="./assets/agents.css?v=20261222-8"'), "Estilos de agentes não carregados");
+assert(html.includes('src="./assets/agents.js?v=20261222-12"'), "Sala de agentes não carregada");
+assert(html.includes('href="./assets/agents.css?v=20261222-9"'), "Estilos de agentes não carregados");
 for (const path of ["assets/agents-model.js", "assets/agents.js", "assets/agents.css"])
   assert(existsSync(new URL("../" + path, import.meta.url)), path + " ausente");
 assert.equal((css.match(/{/g) || []).length, (css.match(/}/g) || []).length, "CSS de agentes desbalanceado");
@@ -41,13 +41,13 @@ for (const id of [...js.matchAll(/\bel\(["']([^"']+)["']\s*\)/g)].map(x => x[1])
 
 // Sem interruptor falso, sem Quadro A como verdade, sem segredo nem rede solta.
 const view = html.slice(html.indexOf('id="ops-agents"'), html.indexOf('id="ops-users"'));
-assert(view.includes("nenhum interruptor finge pausar agente"), "Sala deve declarar que não finge pausa");
+assert(view.includes("tomada manual local") && view.includes("sem fingir gravação no servidor"), "Sala deve declarar pausa local sem fingir servidor");
 assert(view.includes('id="agents-decisions"') && view.includes('id="agents-control"') &&
   view.includes('id="agents-history"'), "Fila, controle e histórico ausentes na sala");
 assert(view.includes("Nada externo é enviado sem a sua aprovação em cada item"),
   "Sala deve declarar aprovação item a item");
-assert(js.includes("input.disabled = !settings || !known"),
-  "Interruptor sem tabela deve nascer desabilitado, nunca fingir pausa");
+assert(js.includes("manualPauseFor") && js.includes("Não foi gravado no servidor"),
+  "Interruptor sem tabela só pode pausar localmente e declarando o limite");
 assert(js.includes("backendStateText"), "Motivo do controle/fila/histórico deve vir do estado honesto");
 assert(modelJs.includes("pacote SQL de agentes ainda não aplicado"),
   "Histórico/fila sem tabela deve declarar pacote não aplicado");
@@ -58,8 +58,9 @@ assert(!/from\("agent_(settings|decisions|activity)"\)\s*\.(insert|update|delete
   "Cliente não pode escrever direto nas tabelas de agente");
 assert(js.includes("nada é enviado") || js.includes("Nada foi enviado"),
   "Aprovar deve declarar que nada é enviado automaticamente");
-assert(!js.includes("localStorage") && !modelJs.includes("localStorage"),
-  "Sala de agentes não pode ler localStorage (Quadro A)");
+assert(js.includes("proxiti-sector-manual-") && !modelJs.includes("localStorage") &&
+  (js.match(/localStorage/g) || []).length === 2,
+  "localStorage só pode guardar a tomada manual local declarada, nunca métrica/atividade");
 assert(!/(?:fetch|XMLHttpRequest|sendBeacon)\s*\(/.test(js), "Sala não pode fazer rede fora do Supabase");
 assert(!js.includes("MUSE_QUEUE_SECRET") && !modelJs.includes("MUSE_QUEUE_SECRET"),
   "Sala não pode conter segredo");
@@ -514,7 +515,7 @@ assert.match(hist6[0].object, /Chamado #7 · cliente Cliente/);
 assert(html.includes('id="agents-alerts"'), "seção de alertas ausente");
 assert(js.includes("Ocultar nesta leitura") && js.includes("não registra decisão"),
   "ocultar derivado deve declarar que não registra decisão");
-assert(js.includes("permitir aqui não ativa agente bloqueado/offline"),
+assert(js.includes("o interruptor não liga este agente") && js.includes("input.disabled = blocked"),
   "interruptor não pode fingir ativar bloqueado");
 console.log("Lote 6 agentes: heartbeat última/próxima/erro, alertas parado/vencendo/falhado, fila única ordenada, Marketing só site+@proxi_ti e Financeiro sem mover dinheiro com checklist dono/pacote/próximo passo, histórico com resultado/evidência verificados.");
 /* Lote B: heartbeat fresco/atraso, contagens das linhas, fila única explicada. */
@@ -584,3 +585,10 @@ for (const token of ["agents-sector-nav", "data-sector-page", "líder do setor",
   "Decisões deste setor na fila única geral", "Módulos deste setor"])
   assert(agentsJsSector.includes(token), "Página de setor sem " + token);
 console.log("Repaginação setores: líder/especialistas/módulos/decisões do setor verificados.");
+
+// Lote G: tomada manual por setor/agente, sem fingir servidor.
+for (const token of ["sectorToggle", "manualPauseFor", "Pausado manualmente",
+  "tomada manual local", "Não foi gravado no servidor",
+  "o interruptor não liga este agente", "operação manual continua"])
+  assert(agentsJsSector.includes(token), "Tomada manual sem " + token);
+console.log("Lote G setores: interruptor setor/agente e tomada manual honesta verificados.");
