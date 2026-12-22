@@ -447,3 +447,14 @@ html[data-theme] body.workspace-mode #overview-home[data-overview-sync="partial"
 html[data-theme] body.workspace-mode #overview-home[data-overview-sync="error"] .overview-live-dot{
  background:#bd7b35;box-shadow:0 0 0 3px #bd7b351c
 }
+
+/* Repaginação por setores no Início. */
+.overview-sectors{margin-top:16px;padding:20px}
+.overview-sectors-note{margin:8px 0 0;color:var(--px-muted,#5b6475);font-size:14px;line-height:1.55}
+.overview-sector-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:14px}
+.overview-sector-grid button{display:grid;gap:6px;text-align:left;padding:16px;border:1px solid var(--px-line,#d9e0e9);border-radius:var(--px-radius-lg,20px);background:var(--px-surface-soft,#f9fafb);color:var(--px-text,#243044);font:inherit;cursor:pointer}
+.overview-sector-grid button:hover,.overview-sector-grid button:focus-visible{border-color:var(--px-blue,#2f6df6);outline:none}
+.overview-sector-grid strong{color:var(--px-ink,#0b1220);font-size:15px}
+.overview-sector-grid span{font-size:13px;line-height:1.45;color:var(--px-muted,#5b6475)}
+@media(max-width:1024px){.overview-sector-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.overview-sectors{padding:16px}.overview-sector-grid{grid-template-columns:1fr}}

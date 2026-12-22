@@ -623,3 +623,11 @@ assert(html.includes('class="danger-zone"')&&html.includes("Zona de risco"),
  "Zona de risco nao separada de Salvar/Excluir");
 assert(html.includes("dashboard-aux-collapse"),
  "Dashboard leitura com campos editaveis na frente");
+
+// Repaginação por setores no Início e navegação direta ao setor.
+for (const token of ["overview-sectors", "data-sector-open=\"marketing\"",
+  "data-sector-open=\"financeiro\"", "interruptor de tomada manual"])
+  assert(html.includes(token), "Início por setores sem " + token);
+const layoutJs = readFileSync(new URL("../assets/layout.js", import.meta.url), "utf8");
+assert(layoutJs.includes("PROXITI_OPEN_SECTOR"), "Navegação direta ao setor ausente");
+console.log("Lote H setores: mapa no Início e navegação ao setor verificados.");

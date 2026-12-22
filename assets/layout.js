@@ -105,6 +105,10 @@ window.addEventListener("resize",()=>{hideTooltip();if(ready&&window.innerWidth>
 
 el("app-sidebar").querySelector(".sidebar-brand").addEventListener("click",e=>{if(ready){e.preventDefault();choose("overview",true);}});
 window.PROXITI_OPEN_VIEW=view=>choose(view,true);
+window.PROXITI_OPEN_SECTOR=sector=>{try{sessionStorage.setItem("proxiti-selected-sector",sector)}catch{} choose("agents",true);};
+document.querySelectorAll("[data-sector-open]").forEach(card=>{
+ card.addEventListener("click",()=>window.PROXITI_OPEN_SECTOR(card.dataset.sectorOpen));
+});
 document.querySelectorAll("[data-summary-view]").forEach(card=>{
  const open=()=>choose(card.dataset.summaryView,true);
  card.addEventListener("click",open);
