@@ -26,7 +26,7 @@
 <script src="./assets/app.js" defer></script>
 <script src="./assets/alerts.js?v=20260927-1" defer></script>
 <script src="./assets/overview-model.js?v=20261222-2" defer></script>
-<script src="./assets/operations.js?v=20261222-4" defer></script>
+<script src="./assets/operations.js?v=20261222-5" defer></script>
 <script src="./assets/academy.js?v=20260927-1" defer></script>
 <script src="./assets/academy-curriculum.js?v=20260927-2" defer></script>
 <script src="./assets/academy-learning.js?v=20260927-2" defer></script>
@@ -41,7 +41,7 @@
 <script src="./assets/ticket-workspace.js?v=20260927-3" defer></script>
 <script src="./assets/ticket-desk.js?v=20260927-3" defer></script>
 <script src="./assets/muse-triage.js?v=20261206-3" defer></script>
-<script src="./assets/agenda.js?v=20261222-3" defer></script>
+<script src="./assets/agenda.js?v=20261222-4" defer></script>
 <script src="./assets/technical-tools-core.js?v=1" defer></script>
 <script src="./assets/technical-tools.js?v=1" defer></script>
 <script src="./assets/reskin-visual.js?v=20260927-2" defer></script>
@@ -157,7 +157,7 @@
       <button type="button" class="ticket-metric" data-ticket-filter="resolved" aria-pressed="false"><span class="metric-top"><span class="metric-indicator metric-resolved" aria-hidden="true"></span>Resolvidos</span><strong id="ticket-metric-resolved">—</strong><small>Concluídos</small></button>
       <button type="button" class="ticket-metric" data-ticket-filter="closed" aria-pressed="false"><span class="metric-top"><span class="metric-indicator metric-closed" aria-hidden="true"></span>Encerrados</span><strong id="ticket-metric-closed">—</strong><small>Histórico finalizado</small></button>
     </div>
-    <div class="ticket-toolbar"><div class="ticket-quick-filters" role="group" aria-label="Visualização de chamados"><button type="button" class="ticket-filter active" data-ticket-filter="all" aria-pressed="true">Todos <span id="ticket-filter-all-count">—</span></button><button type="button" class="ticket-filter" data-ticket-filter="unread" aria-pressed="false">Não lidos <span id="ticket-filter-unread-count">—</span></button><button type="button" id="ticket-show-tests" class="ticket-filter" aria-pressed="false" hidden>Mostrar testes ocultos</button></div><p class="ops-muted" id="ticket-test-note">Ordem: prazo do mini-mapa (2 dias úteis), parado há mais de 48h, escalonado e idade. Testes ocultos por padrão e fora de todas as contagens reais; mostrar é só filtro, nada é apagado.</p></div>
+    <div class="ticket-toolbar"><div class="ticket-quick-filters" role="group" aria-label="Visualização de chamados"><button type="button" class="ticket-filter active" data-ticket-filter="all" aria-pressed="true">Todos <span id="ticket-filter-all-count">—</span></button><button type="button" class="ticket-filter" data-ticket-filter="unread" aria-pressed="false">Não lidos <span id="ticket-filter-unread-count">—</span></button><button type="button" id="ticket-show-tests" class="ticket-filter" aria-pressed="false" hidden>Mostrar testes ocultos</button></div><p class="ops-muted" id="ticket-unread-scope" role="status">Não lidos: escopo consultando…</p><p class="ops-muted" id="ticket-test-note">Ordem: prazo do mini-mapa (2 dias úteis), parado há mais de 48h, escalonado e idade. Testes ocultos por padrão e fora de todas as contagens reais; mostrar é só filtro, nada é apagado.</p></div>
     <div class="ticket-workspace">
       <div class="ticket-list-pane" id="ticket-list-pane"><div class="ticket-list-head"><strong>Caixa de entrada</strong><span id="ticket-table-result" class="ticket-table-result" role="status" aria-live="polite"></span><button type="button" id="ticket-queue-toggle" class="secondary" aria-controls="ticket-list" aria-expanded="true" hidden>Recolher fila</button></div><div id="ticket-list" class="ticket-list" role="list" aria-label="Chamados disponíveis"><p class="ticket-list-empty">Carregando chamados…</p></div></div>
       <div class="ticket-detail-pane"><div id="ticket-empty-state" class="ticket-empty-state"><span class="ticket-empty-mark" aria-hidden="true">↗</span><h3>Selecione um atendimento</h3><p>O histórico, as mensagens e as ações do chamado aparecerão aqui, sem sair da caixa de entrada.</p></div>
@@ -294,7 +294,7 @@
     <div class="ops-section-head"><h3>Agenda de atendimentos</h3><button type="button" id="reload-agenda" class="secondary">Atualizar ↻</button></div>
     <p class="ops-muted">Compromissos vinculados aos chamados acessíveis, registrados manualmente na Central. Sem sincronização externa e sem convite automático: confirme com o cliente antes de marcar o horário. Horários no fuso deste dispositivo.</p>
     <p id="agenda-sync-state" class="ticket-sync-status" role="status" aria-live="polite">Consultando sua agenda autorizada…</p>
-    <div class="ops-inline-search agenda-toolbar"><label for="agenda-filter">Visualização</label><select id="agenda-filter"><option value="upcoming">Próximos e em andamento</option><option value="all">Histórico e compromissos futuros</option></select><p id="agenda-count" role="status" aria-live="polite"></p></div>
+    <div class="ops-inline-search agenda-toolbar"><label for="agenda-filter">Visualização</label><select id="agenda-filter"><option value="upcoming">Próximos e em andamento</option><option value="history">Histórico (passados, concluídos e cancelados)</option><option value="all">Todos (histórico e futuros)</option></select><p id="agenda-count" role="status" aria-live="polite"></p></div>
     <p id="agenda-feedback" class="ticket-workflow-feedback" role="status" aria-live="polite" hidden></p>
     <div id="agenda-list" class="agenda-list"><p class="ops-muted">Carregando sua agenda…</p></div>
     <button type="button" id="agenda-load-more" class="secondary" hidden>Carregar mais compromissos</button>

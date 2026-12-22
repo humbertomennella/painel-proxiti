@@ -67,9 +67,13 @@
    feedback("");sync("restricted");
  }
  const validRow=row=>!!tickets.get(row.ticket_id);
+ const endsAt=row=>Date.parse(row.starts_at)+Number(row.duration_minutes||0)*60000;
+ const isPast=row=>endsAt(row)<Date.now();
  function statusOf(row,ticket){
-   const label=states[row.status]||"Situação desconhecida";
-   const badge=make("span",label,"ops-badge agenda-state-"+row.status);
+   const past=isPast(row)&&["planned","confirmed"].includes(row.status);
+   const label=past?(states[row.status]||row.status)+" · vencido, sem desfecho registrado":
+     states[row.status]||"Situação desconhecida";
+   const badge=make("span",label,"ops-badge agenda-state-"+row.status+(past?" agenda-overdue":""));
    if(row.status==="confirmed"&&row.confirmation_channel)
      badge.title="Confirmado após contato por "+(channels[row.confirmation_channel]||row.confirmation_channel);
    if(ticket?.status==="closed")badge.title="Chamado encerrado · somente leitura";
@@ -100,6 +104,25 @@
  function controlsFor(row,ticket){
    const holder=make("div",null,"agenda-actions"),active=session();
    if(!canAct(active,ticket)||!["planned","confirmed"].includes(row.status))return holder;
+   if(isPast(row)){
+     // Passado não se confirma nem se reagenda como se fosse futuro:
+     // só registrar o desfecho (concluir/cancelar), com confirmação.
+     holder.append(make("p","Compromisso passado sem desfecho: registre apenas o que aconteceu; confirmação e reagendamento de horário passado estão desabilitados.","ops-muted"));
+     const done=make("button","Registrar como concluído","secondary");done.type="button";
+     done.addEventListener("click",()=>{
+       if(!window.confirm("Este compromisso passado foi realizado? Isso não encerra automaticamente o chamado."))return;
+       void act(row,ticket,"proxiti_update_appointment",
+         {p_id:row.id,p_status:"done"},done,"Desfecho registrado: compromisso concluído.");
+     });
+     const cancelPast=make("button","Registrar como cancelado/não realizado","secondary");cancelPast.type="button";
+     cancelPast.addEventListener("click",()=>{
+       if(!window.confirm("Registrar que este compromisso passado não foi realizado/cancelado? A ação ficará no histórico e não avisará o cliente."))return;
+       void act(row,ticket,"proxiti_update_appointment",
+         {p_id:row.id,p_status:"cancelled"},cancelPast,"Desfecho registrado: compromisso cancelado.");
+     });
+     holder.append(done,cancelPast);
+     return holder;
+   }
    const messages=make("p","","agenda-entry-feedback");
    messages.hidden=true;messages.setAttribute("role","status");
    if(row.status==="planned"){
@@ -183,6 +206,7 @@
        (row.confirmation_channel?" · "+(channels[row.confirmation_channel]||"Canal informado"):"")));
    else if(row.status==="planned")
      card.append(make("small","Horário planejado · confirmação do cliente pendente."));
+   card.append(make("small","Cliente: "+(ticket.customer_name||"nome não informado no chamado")));
    card.append(make("small","Chamado #"+ticket.reference+" · "+ticket.subject+
      (isTestTicket(ticket)?" · TESTE (fora da operação real)":""),
      "academy-meta"));
@@ -237,10 +261,11 @@
    const now=Date.now(),testHidden=entries.filter(row=>validRow(row)&&
      isTestTicket(tickets.get(row.ticket_id))).length;
    const visible=entries.filter(row=>validRow(row)&&!isTestTicket(tickets.get(row.ticket_id))&&
-     (currentFilter==="all"||(
+     (currentFilter==="all"||
+      (currentFilter==="history"&&(isPast(row)||["done","cancelled"].includes(row.status)))||
+      (currentFilter==="upcoming"&&
        !["closed","resolved"].includes(tickets.get(row.ticket_id)?.status)&&
-       ["planned","confirmed"].includes(row.status)&&
-       Date.parse(row.starts_at)+Number(row.duration_minutes)*60000>=now)));
+       ["planned","confirmed"].includes(row.status)&&endsAt(row)>=now)));
    const list=el("agenda-list");list.replaceChildren();
    if(!visible.length)list.append(make("p",fetching?"Consultando compromissos…":
      loadFailed&&!lastSync?"Agenda não verificada — a leitura falhou; nenhum zero é afirmado. Use Atualizar.":
@@ -251,7 +276,9 @@
      (loadFailed&&!lastSync)?"não verificado":
      visible.length+" exibido"+(visible.length===1?"":"s")+
      (hasMore?" · há mais páginas":"")+
-     (currentFilter==="upcoming"?" · planejados e confirmados":" · histórico acessível")+
+     (currentFilter==="upcoming"?" · próximos (planejados e confirmados)":
+      currentFilter==="history"?" · histórico (passados/concluídos/cancelados), separado dos futuros":
+      " · todos (histórico e futuros)")+
      (testHidden?" · "+testHidden+" compromisso(s) de teste fora da agenda acionável":"");
    el("agenda-load-more").hidden=!hasMore;
    el("agenda-load-more").disabled=fetching;

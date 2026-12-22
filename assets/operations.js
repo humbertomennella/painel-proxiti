@@ -31,9 +31,12 @@
     output.dataset.phase=phase;
     retry.disabled=phase==="loading"||phase==="restricted";
     if(phase==="ready"){
+      const realCount=state.tickets.filter(t=>!isTestTicket(t)).length;
+      const testCount=state.tickets.length-realCount;
       output.textContent="Fila consultada às "+new Date(state.ticketLastUpdated).toLocaleTimeString("pt-BR",
-        {hour:"2-digit",minute:"2-digit"})+" · "+state.tickets.length+
-        (state.tickets.length===1?" chamado acessível":" chamados acessíveis")+
+        {hour:"2-digit",minute:"2-digit"})+" · "+realCount+
+        (realCount===1?" chamado real acessível":" chamados reais acessíveis")+
+        (testCount?" · "+testCount+" de teste fora das contagens":"")+
         (state.tickets.length===100?" (limite da consulta: 100).":".");
     }else if(phase==="loading")
       output.textContent=state.ticketsReady?
@@ -98,6 +101,9 @@
     d.setHours(23,59,59,999);return d.getTime();};
   const ticketAgeLabel=t=>{const at=Date.parse(t.created_at);
     if(!Number.isFinite(at))return "idade não verificada";
+    if(["resolved","closed"].includes(t.status))
+      return (t.status==="closed"?"encerrado":"resolvido")+" · aberto em "+
+        new Date(at).toLocaleDateString("pt-BR");
     const hours=Math.max(0,Math.floor((Date.now()-at)/3600000));
     return hours<1?"aberto há menos de 1h":hours<48?"aberto há "+hours+"h":
       "aberto há "+Math.floor(hours/24)+" dia(s)";};
@@ -353,10 +359,13 @@
     el("ticket-filter-all-count").textContent=String(real.length);
     const unreadReal=real.filter(hasAttention);
     el("ticket-filter-unread-count").textContent=String(unreadReal.length);
-    const unreadBtn=document.querySelector('[data-ticket-filter="unread"]');
-    if(unreadBtn)unreadBtn.title="Não lidos: "+unreadReal.filter(t=>isOpen(t)).length+
+    const unreadScope="Não lidos: "+unreadReal.filter(t=>isOpen(t)).length+
       " em chamados ativos + "+unreadReal.filter(t=>t.status==="resolved").length+
       " em resolvidos aguardando leitura; encerrados e testes fora da contagem.";
+    const unreadBtn=document.querySelector('[data-ticket-filter="unread"]');
+    if(unreadBtn)unreadBtn.title=unreadScope;
+    const unreadNote=el("ticket-unread-scope");
+    if(unreadNote)unreadNote.textContent=unreadScope;
     for(const node of document.querySelectorAll("[data-ticket-filter]")){
       const active=node.dataset.ticketFilter===state.ticketFilter;
       node.classList.toggle("active",active);node.setAttribute("aria-pressed",String(active));
@@ -657,7 +666,6 @@
     state.threadHasMore=false;state.threadOlderBusy=false;
     el("staff-messages").replaceChildren();el("staff-reply").value="";
     el("ticket-thread-older").hidden=true;el("ticket-thread-older").disabled=false;
-    el("ticket-search").value="";
     threadSync("restricted");
   }
   function announceTicket(){
@@ -738,8 +746,9 @@
     el("ticket-status").value=t.status;
     el("ticket-assignee").value=t.assigned_to||"";
     const closed=t.status==="closed",assigned=t.assigned_to===state.user.id;
-    const manage=!closed&&(isAdmin()||assigned);
-    el("claim-ticket").hidden=!!t.assigned_to||!can("tickets_claim")||
+    const isTest=isTestTicket(t);
+    const manage=!closed&&!isTest&&(isAdmin()||assigned);
+    el("claim-ticket").hidden=!!t.assigned_to||!can("tickets_claim")||isTest||
       ["closed","resolved"].includes(t.status);
     el("ticket-status").disabled=!manage;
     el("save-status").hidden=!manage;
@@ -748,7 +757,9 @@
     el("staff-reply-form").hidden=!(manage&&can("chat"));
     el("ticket-conversation").hidden=!can("chat");
     el("ticket-thread-retry").hidden=!can("chat");
-    el("ticket-status-help").textContent=closed?
+    el("ticket-status-help").textContent=isTest?
+      "Chamado de TESTE (fora da operação real): ações desabilitadas; ocultar testes fecha este detalhe. Nada é apagado.":
+      closed?
       "Histórico encerrado: não é possível alterar situação, responsável ou resposta. Abra um novo atendimento quando necessário.":
       t.status==="resolved"?
       "Resolvido: revise o resultado antes do encerramento. A ação de encerrar é definitiva.":
@@ -1032,8 +1043,20 @@
     browserPermissionLabel();
   });
   browserPermissionLabel();
+  function closeTicketDetail(){
+    state.active=null;announceTicket();remember("ticket","");
+    el("ticket-detail").hidden=true;el("ticket-empty-state").hidden=false;
+    clearTicketPresentation();
+    state.renderedTable="";renderTickets();
+  }
   el("ticket-show-tests")?.addEventListener("click",()=>{
-    state.showTestTickets=!state.showTestTickets;state.renderedTable="";renderTickets();});
+    state.showTestTickets=!state.showTestTickets;state.renderedTable="";
+    // Ocultar testes fecha/limpa detalhe de teste aberto: item oculto
+    // nunca continua operável por trás do filtro.
+    if(!state.showTestTickets&&state.active&&isTestTicket(state.active)){
+      closeTicketDetail();return;
+    }
+    renderTickets();});
   for(const n of document.querySelectorAll("[data-ticket-filter]"))n.addEventListener("click",()=>{
     state.ticketFilter=n.dataset.ticketFilter;remember("ticket-filter",state.ticketFilter);
     state.renderedTable="";renderTickets();
@@ -1070,7 +1093,7 @@
   el("settings-browser-notifications").addEventListener("click",()=>el("browser-notifications").click());
   el("settings-profile").addEventListener("click",()=>window.PROXITI_OPEN_VIEW?.("profile"));
   el("tools-search").addEventListener("input",()=>filterOpsList("tools-search","tools-list","tools-search-status","ferramentas"));
-  el("close-detail").addEventListener("click",()=>{state.active=null;announceTicket();remember("ticket","");el("ticket-detail").hidden=true;el("ticket-empty-state").hidden=false;state.renderedTable="";renderTickets();});
+  el("close-detail").addEventListener("click",closeTicketDetail);
   el("staff-reply").addEventListener("input",()=>{if(state.active)remember("draft-"+state.active.id,el("staff-reply").value)});
   window.addEventListener("pagehide",()=>{if(state.user)remember("scroll",Math.round(window.scrollY))});
   document.addEventListener("visibilitychange",()=>{
