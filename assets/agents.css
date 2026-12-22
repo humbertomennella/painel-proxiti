@@ -122,3 +122,6 @@ html[data-theme="dark"] .agents-check-unknown .agents-check-mark{color:#ffcf7d;b
  .agents-history-row{grid-template-columns:1fr}
  .agents-unlock{padding:10px 12px}
 }
+
+/* Lote 6: heartbeat por agente. */
+.agents-heartbeat{color:var(--px-muted,#5b6475);font-size:12.5px}

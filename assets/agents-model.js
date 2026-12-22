@@ -144,11 +144,57 @@
           .filter(row => row.balance !== null && row.balance > 0)
       : [];
 
-    const agent = (key, name, does, state, pending, lastMs, lock, note) => ({
-      key, name, does, state, stateLabel: LABELS[state], pending,
-      lastActivity: "Última atividade: " + stamp(lastMs === -Infinity ? null : lastMs),
-      lock, note: note || ""
-    });
+    // Lote 6: heartbeat honesto por agente — última atividade real (ou
+    // "sem registro"), próxima execução realista e erro da leitura.
+    // Rotina derivada não roda em segundo plano: roda ao abrir/atualizar
+    // a sala. Bloqueado/offline/não verificado = "não ativado", nunca
+    // uma próxima execução inventada.
+    const failures = new Set(Array.isArray(input.failures) ? input.failures : []);
+    const DEPENDS = {
+      triador: ["tickets"], respondedor: ["autoReply"], rascunhista: ["tickets"],
+      "analista-evidencias": ["evidence"], montador: ["reports", "tickets"],
+      "conferente-sprint": ["tickets"], "preparador-abordagem": [],
+      "vigia-followup": ["quotes"], "preparador-proposta": ["quotes"],
+      "guardiao-site": ["siteContent"], "produtor-instagram": [], "olheiro-mercado": [],
+      "controlador-recebiveis": ["summary", "declared"],
+      "preparador-cobranca": ["summary"], "relator-financeiro": ["summary", "payments"],
+      notificador: [], "vigia-parado": ["tickets"],
+      lembretes: ["quotes", "appointments"], faxina: ["tickets", "quotes"],
+      "guardiao-honestidade": ["tickets", "quotes", "siteContent"],
+      resumidor: ["tickets"], "piloto-whatsapp": []
+    };
+    const SOURCE_LABEL = { tickets: "chamados", quotes: "propostas", summary: "resumo comercial",
+      appointments: "agenda", reports: "relatórios", tasks: "etapas",
+      declared: "pagamentos declarados", evidence: "evidências",
+      quoteItems: "itens de proposta", payments: "pagamentos registrados",
+      siteContent: "blocos do site", decisions: "fila registrada",
+      settings: "controle", activity: "histórico", autoReply: "prova de auto-resposta" };
+    const agent = (key, name, does, state, pending, lastMs, lock, note) => {
+      const failedDeps = (DEPENDS[key] || []).filter(dep => failures.has(dep));
+      const activated = state === "working" || state === "ready";
+      const heartbeat = {
+        lastMs: lastMs === -Infinity || lastMs === undefined ? null : lastMs,
+        activated,
+        next: state === "blocked" || state === "offline"
+          ? "não ativado — aguardando desbloqueio (checklist do departamento)"
+          : state === "unverified"
+            ? "não ativado nesta leitura — fonte não verificada"
+            : (DEPENDS[key] || []).length
+              ? "ao abrir ou atualizar a sala (sem execução em segundo plano)"
+              : "não ativado nesta dashboard — sem rotina ligada aqui",
+        error: failedDeps.length
+          ? "erro nesta leitura: " + failedDeps.map(dep => SOURCE_LABEL[dep] || dep).join(", ") +
+            " não verificado(s); número ausente nunca vira zero"
+          : state === "blocked" || state === "offline"
+            ? "sem execução: bloqueado/offline, nada rodou"
+            : "sem erro nesta leitura"
+      };
+      return {
+        key, name, does, state, stateLabel: LABELS[state], pending,
+        lastActivity: "Última atividade: " + stamp(heartbeat.lastMs),
+        heartbeat, lock, note: note || ""
+      };
+    };
     const noTickets = "Fonte de chamados indisponível nesta leitura.";
     const noQuotes = "Fonte de propostas indisponível nesta leitura.";
 
@@ -275,7 +321,7 @@
       },
       {
         key: "marketing", title: "Marketing — site + Instagram @proxi_ti",
-        subtitle: "Site honesto, conteúdo do @proxi_ti e leitura de mercado com fonte.",
+        subtitle: "Cuida exatamente de duas frentes: o site e o Instagram @proxi_ti. Nada da PROXITI no perfil pessoal, nada pessoal no @proxi_ti.",
         agents: [
           agent("guardiao-site", "Guardião do Site",
             "Confere os blocos editáveis do site contra a oferta vigente, por regras.",
@@ -309,7 +355,7 @@
       },
       {
         key: "financeiro", title: "Financeiro",
-        subtitle: "Recebíveis registrados, cobrança preparada e relato sem fingir banco.",
+        subtitle: "Organiza e alerta sobre os registros. Nunca move dinheiro, nunca confirma pagamento e nunca emite cobrança sozinho.",
         agents: [
           agent("controlador-recebiveis", "Controlador de Recebíveis",
             "Compara aceito, recebido e saldo das propostas registradas.",
@@ -488,16 +534,15 @@
         { item: "Lembrete/follow-up fora da dashboard por e-mail", owner: "Humberto cria a conta do provedor + DNS (roteiro item 5); GPT configura etapa4-notificacoes (roteiro item 6)" }
       ],
       marketing: [
-        { item: "Provedor de e-mail configurado (notificação/confirmação/magic link)", owner: "Humberto aprova o provedor; GPT configura secrets/triggers (etapa4-notificacoes, roteiro itens 5–6)" },
-        { item: "Bucket privado ticket-evidence + RLS (evidência do cliente no chamado)", owner: "GPT aplica o pacote SQL etapa6-anexos (roteiro item 3)" },
-        { item: "@proxi_ti verificado: abrir perfil e converter para profissional no app", owner: "Humberto, no aplicativo" },
-        { item: "Analytics agregado do site (RPC proxiti_pageview; sonda 22/12: 404)", owner: "GPT aplica o pacote SQL etapa8-simulador-dados parte 1 (roteiro item 4)" }
+        { item: "Site: analytics agregado (RPC proxiti_pageview; sonda 22/12: 404 PGRST202) para o Guardião medir visita sem dado pessoal", owner: "GPT aplica etapa8-simulador-dados parte 1 (roteiro item 4)", next: "GPT aplica o SQL; Muse confere a sonda e troca a frase da política seção 9" },
+        { item: "Instagram @proxi_ti: abrir o perfil e converter para profissional (estado atual não verificado sem login; DM não conectada)", owner: "Humberto, no aplicativo", next: "Humberto abre/converte no app e avisa; Muse registra o estado verificado, sem inventar posts/seguidores" },
+        { item: "Instagram @proxi_ti: fila de conteúdo rascunho→aprovado→publicado manual registrada na sala", owner: "GPT aplica agentes-lote3 (roteiro item 1); Muse alimenta a fila", next: "Após o item 1, conteúdo entra como decisão aprovável; publicação continua manual no app" }
       ],
       financeiro: [
-        { item: "Recebível com vencimento/recorrência (mensalidade R$ 249 e 2ª metade do Raio-X)", owner: "Muse constrói; GPT aplica o SQL aditivo" },
-        { item: "Chave Pix no portal ou só no WhatsApp + nome do recebedor (hoje: só WhatsApp após o aceite, sem cobrança automática)", owner: "Humberto decide (etapa7-pagamento, roteiro item 10)" },
-        { item: "CNPJ/nota resolvidos antes da primeira venda", owner: "Humberto (roteiro item 10)" },
-        { item: "Provedor de e-mail para cobrança/lembrete fora da dashboard", owner: "Humberto aprova o provedor; GPT configura etapa4-notificacoes (roteiro itens 5–6)" }
+        { item: "Recebível com vencimento/recorrência (mensalidade R$ 249 e 2ª metade do Raio-X): hoje é só saldo registrado, sem data", owner: "Muse constrói o pacote; GPT aplica o SQL aditivo (lote 9)", next: "Muse prepara o pacote quando Humberto mandar; até lá, alerta é por saldo, nunca por vencimento inventado" },
+        { item: "Chave Pix no portal ou só no WhatsApp + nome do recebedor (hoje: só WhatsApp após o aceite, sem cobrança automática)", owner: "Humberto decide (etapa7-pagamento, roteiro item 10)", next: "Humberto decide; Muse preenche PIX_CONFIG em um lugar só e testa com proposta TESTE" },
+        { item: "CNPJ/nota resolvidos antes da primeira venda", owner: "Humberto (roteiro item 10)", next: "Humberto resolve e avisa; relato financeiro continua sem fingir nota até lá" },
+        { item: "Provedor de e-mail para lembrete de cobrança fora da dashboard", owner: "Humberto aprova o provedor; GPT configura etapa4-notificacoes (roteiro itens 5–6)", next: "Humberto cria a conta gratuita + DNS; GPT liga desligado→dry-run→ligado" }
       ],
       operacoes: [
         { item: "Notificador por e-mail: novo chamado para você; resposta/proposta/status para o cliente (sonda 22/12: proxiti-notify 404)", owner: "Humberto conta do provedor + chave pelo canal seguro + DNS (roteiro item 5); GPT etapa4-notificacoes.md/.sql (roteiro item 6)" },
@@ -1228,7 +1273,10 @@
     return { byKey, globalPaused: byKey.__all__ ? !byKey.__all__.enabled : false };
   }
 
-  function normalizeDecisions(rows) {
+  const KIND_RANK = { triage_deadline: 0, payment_declared: 1, reply_draft: 2,
+    followup_due: 2, report_draft: 2, proposal_draft: 3, charge_draft: 3,
+    outreach_draft: 3, content_draft: 3, other: 3 };
+  function normalizeDecisions(rows, now = Date.now()) {
     if (!Array.isArray(rows)) return null;
     return rows.filter(row => row && row.status === "pending").map(row => {
       const payload = row.payload && typeof row.payload === "object" ? row.payload : {};
@@ -1242,9 +1290,19 @@
         sourceType: row.source_type || "none", sourceId: row.source_id || null,
         view: row.source_type === "quote" ? "commercial"
           : row.source_type === "ticket" ? "tickets" : null,
-        at: time(row.created_at)
+        rank: KIND_RANK[row.kind] ?? 3,
+        at: time(row.created_at),
+        ageDays: time(row.created_at) === null ? null
+          : Math.max(0, Math.floor((now - time(row.created_at)) / 86400000))
       };
-    }).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
+    }).sort((a, b) => a.rank - b.rank || (a.at ?? Infinity) - (b.at ?? Infinity));
+  }
+  // Lote 6: fila única de verdade — registrada e derivada na mesma ordem
+  // (risco, depois idade), sem esconder a origem de cada item.
+  function mergeDecisions(tableItems, derivedItems) {
+    return [...(tableItems || []), ...(derivedItems || [])]
+      .sort((a, b) => (a.rank ?? 3) - (b.rank ?? 3) ||
+        (a.at ?? Infinity) - (b.at ?? Infinity));
   }
 
   const ACTION_LABELS = {
@@ -1295,6 +1353,14 @@
     if (row.decision_id) return "Item da fila de decisões";
     return "Sem objeto vinculado registrado";
   }
+  const ACTION_OUTCOME = {
+    decision_queued: "aguardando sua decisão", decision_approve: "aprovado por você",
+    decision_edit: "editado e aprovado por você", decision_discard: "descartado por você",
+    decision_blocked: "bloqueado, nada executado", global_pause: "agentes pausados",
+    global_resume: "agentes retomados", agent_enabled: "agente permitido",
+    agent_disabled: "agente desligado", triage_recorded: "triagem gravada",
+    draft_recorded: "rascunho gravado", auto_reply_sent: "auto-resposta enviada"
+  };
   function normalizeActivity(rows, context = {}) {
     if (!Array.isArray(rows)) return null;
     return rows.filter(row => row && (row.summary || row.action)).map(row => ({
@@ -1302,9 +1368,72 @@
       actionLabel: ACTION_LABELS[row.action] || "",
       summary: describeActivity(row.action, row.summary),
       object: activityObject(row, context),
+      outcome: ACTION_OUTCOME[row.action] || "resultado não derivável do registro",
+      evidence: row.decision_id
+        ? "evidência: item da fila de decisões vinculado"
+        : row.source_type && row.source_id
+          ? "evidência: registro de origem (" + row.source_type + ") na tela dele"
+          : "sem evidência vinculada registrada",
       sourceType: row.source_type || "none", sourceId: row.source_id || null,
       at: time(row.created_at)
     })).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+  }
+
+  // Lote 6: alertas consolidados derivados de dados reais — triagem/
+  // chamado parado e vencendo, proposta vencendo/vencida, compromisso
+  // vencido e rotina/fonte falhada. Fonte ausente vira alerta de "não
+  // verificado", nunca silêncio nem zero.
+  function deriveAlerts(input = {}) {
+    const now = Number(input.now) || Date.now();
+    const tickets = Array.isArray(input.tickets) ? input.tickets : null;
+    const quotes = Array.isArray(input.quotes) ? input.quotes : null;
+    const appointments = Array.isArray(input.appointments) ? input.appointments : null;
+    const failures = Array.isArray(input.failures) ? input.failures : [];
+    const alerts = [];
+    const push = (severity, text, view) => alerts.push({ severity, text, view: view || null });
+    if (tickets) {
+      const open = tickets.filter(t => OPEN.includes(t.status) && !isTestTicket(t));
+      const touched = t => time(t.updated_at) ?? time(t.created_at);
+      for (const t of open.filter(t => ["new", "triage"].includes(t.status))) {
+        const deadline = businessDeadline(time(t.created_at), 2);
+        if (deadline !== null && deadline < now)
+          push("alert", "Triagem vencida: mini-mapa do chamado #" + (t.reference ?? "?") +
+            " era devido em " + dateOnly(deadline) + " (2 dias úteis).", "tickets");
+        else if (deadline !== null && deadline <= now + 86400000)
+          push("warn", "Triagem vencendo: mini-mapa do chamado #" + (t.reference ?? "?") +
+            " devido em " + dateOnly(deadline) + ".", "tickets");
+      }
+      for (const t of open.filter(t => t.status !== "waiting_customer" &&
+          touched(t) !== null && now - touched(t) > 48 * 3600 * 1000))
+        push("warn", "Chamado parado há " + daysSince(now, touched(t)) + " dia(s): #" +
+          (t.reference ?? "?") + " sem movimento registrado.", "tickets");
+      for (const t of open.filter(t => t.status === "waiting_customer" &&
+          (daysSince(now, touched(t)) ?? 0) >= 7))
+        push("info", "Aguardando cliente há " + daysSince(now, touched(t)) + " dia(s): #" +
+          (t.reference ?? "?") + " — cobrar só com mensagem aprovada por você.", "tickets");
+    }
+    if (quotes) {
+      const today = new Date(now).toISOString().slice(0, 10);
+      const in3Days = new Date(now + 3 * 86400000).toISOString().slice(0, 10);
+      for (const q of quotes.filter(q => q.status === "issued" && q.valid_until)) {
+        if (q.valid_until < today)
+          push("alert", "Proposta vencida sem resposta: #" + (q.reference ?? "?") +
+            " (validade " + q.valid_until.split("-").reverse().join("/") + ").", "commercial");
+        else if (q.valid_until <= in3Days)
+          push("warn", "Proposta vencendo em até 3 dias: #" + (q.reference ?? "?") +
+            " (validade " + q.valid_until.split("-").reverse().join("/") + ").", "commercial");
+      }
+    }
+    if (appointments)
+      for (const a of appointments.filter(a => a.status === "planned" &&
+          (time(a.starts_at) ?? Infinity) < now))
+        push("warn", "Compromisso planejado já vencido na agenda (" +
+          stamp(time(a.starts_at)) + "), sem confirmação registrada.", "agenda");
+    for (const failure of failures)
+      push("alert", "Rotina/fonte falhada nesta leitura: " + failure +
+        ". O que depende dela está “não verificado”, nunca zero.", null);
+    const order = { alert: 0, warn: 1, info: 2 };
+    return alerts.sort((a, b) => order[a.severity] - order[b.severity]).slice(0, 15);
   }
 
   function catalog() {
@@ -1319,7 +1448,7 @@
     derive, deriveRoutines, businessDeadline, LABELS, KIND_LABELS, honestyFlags,
     deriveDecisions, classifyBackendError, backendStateText, isTestTicket,
     describeActivity, activityObject, normalizeSettings, normalizeDecisions,
-    normalizeActivity, catalog
+    normalizeActivity, catalog, mergeDecisions, deriveAlerts
   });
   if (typeof window !== "undefined") window.PROXITI_AGENTS_MODEL = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
