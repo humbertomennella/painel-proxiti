@@ -61,17 +61,21 @@ async function loadReal(){
   ]);
   if(epoch!==realEpoch)return;
   const failed=[];
-  if(summary.data){
-    const accepted=Number(summary.data.accepted_cents)||0;
-    const received=Number(summary.data.received_cents)||0;
-    set("dash-real-quotes",String(summary.data.quotes??"—"));
+  const cents=value=>value===null||value===undefined||value===""||
+    !Number.isFinite(Number(value))?null:Number(value);
+  if(summary.data&&cents(summary.data.accepted_cents)!==null&&
+     cents(summary.data.received_cents)!==null&&cents(summary.data.quotes)!==null){
+    const accepted=cents(summary.data.accepted_cents);
+    const received=cents(summary.data.received_cents);
+    set("dash-real-quotes",String(cents(summary.data.quotes)));
     set("dash-real-accepted",money(accepted/100));
     set("dash-real-received",money(received/100));
     set("dash-real-balance",money(Math.max(accepted-received,0)/100));
   }else{
     for(const id of ["dash-real-quotes","dash-real-accepted","dash-real-received","dash-real-balance"])set(id,"—");
     failed.push("resumo comercial não verificado — "+
-      (Number(summary.error?.status)===401||summary.error?.code==="42501"?
+      (summary.data?"campos ausentes na resposta, nenhum R$ 0 afirmado":
+        Number(summary.error?.status)===401||summary.error?.code==="42501"?
         "leitura recusada (401/403)":"falha de leitura"));
   }
   if(clients.error||clients.count===null){
@@ -101,21 +105,20 @@ function renderKpis(){
   el("dash-kpi-mrr").textContent=money(mrr());
   el("dash-kpi-clients").textContent=String(activeClients().length);
   el("dash-kpi-leads").textContent=String(num(state.funnel.leads,0));
-  el("dash-kpi-response").textContent="—";
-  // Mesmo valor sem medição nos dois quadros: 1ª resposta aparece em Vendas (KPI) e em Operação.
+  // Tempo de 1ª resposta aparece uma vez só (Quadro B), sem medição inventada.
   el("dash-ops-response").textContent="—";
 }
 function renderTickets(detail){
-  if(!detail){el("dashboard-status").textContent=
+  // Contadores por status moram em Chamados/Relatórios (mesma base); aqui só
+  // as pendências não lidas, para o Dashboard não duplicar nem divergir.
+  if(!detail){el("dash-tickets-unread").textContent="—";
+    el("dashboard-status").textContent=
     "Chamados não verificados nesta leitura; nenhum zero é afirmado.";return;}
   ticketsLoaded=true;
-  el("dash-tickets-new").textContent=String(num(detail.open,0));
-  el("dash-tickets-progress").textContent=String(num(detail.progress,0));
-  el("dash-tickets-waiting").textContent=String(num(detail.waiting,0));
   el("dash-tickets-unread").textContent=detail.unread===null||detail.unread===undefined?"—":String(detail.unread);
-  el("dash-tickets-active").textContent=String(num(detail.active,0));
-  el("dashboard-status").textContent="Chamados atualizados às "+
-    new Date(detail.at||Date.now()).toLocaleTimeString("pt-BR")+".";
+  el("dashboard-status").textContent="Pendências lidas às "+
+    new Date(detail.at||Date.now()).toLocaleTimeString("pt-BR")+
+    " · contadores por status em Chamados e Relatórios.";
 }
 function renderClients(){
   const body=el("dash-clients-body");

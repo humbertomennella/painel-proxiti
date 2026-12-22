@@ -9,7 +9,7 @@ const css=get("assets/dashboard.css");
 
 // Sintaxe válida e carregamento no HTML.
 new Script(js,{filename:"assets/dashboard.js"});
-assert(html.includes('src="./assets/dashboard.js?v=20261222-1"'),"Script do Dashboard não carregado");
+assert(html.includes('src="./assets/dashboard.js?v=20261222-2"'),"Script do Dashboard não carregado");
 assert(html.includes('href="./assets/dashboard.css?v=20261222-1"'),"Estilos do Dashboard não carregados");
 assert(existsSync(new URL("../assets/dashboard.js",import.meta.url)),"assets/dashboard.js ausente");
 assert(existsSync(new URL("../assets/dashboard.css",import.meta.url)),"assets/dashboard.css ausente");
@@ -20,7 +20,7 @@ assert(css.includes("@media(max-width:680px)"),"Dashboard sem layout móvel");
 assert(html.indexOf('data-ops-view="dashboard"')>html.indexOf('data-ops-view="reports"'),
  "Aba Dashboard deve vir após Relatórios");
 assert(html.includes('data-side-view="dashboard"'),"Dashboard sem acesso na sidebar");
-assert(get("assets/operations.js").includes('dashboard:["Dashboard","Duas perguntas, dois quadros: vendas de IA e operação de suporte."]'),
+assert(get("assets/operations.js").includes('dashboard:["Dashboard","Base real derivada e operação, sem repetir os contadores de Chamados e Relatórios."]'),
  "Título/descrição do Dashboard ausente em showView()");
 assert(get("assets/operations.js").includes('"reports","dashboard","users"'),
  "Dashboard fora da lista de vistas de showView()");
@@ -37,8 +37,11 @@ for(const id of [...js.matchAll(/\bel\(["']([^"']+)["']\s*\)/g)].map(x=>x[1]))
 // Números iniciais: zero/— , nenhum cliente inventado.
 for(const id of ["dash-kpi-mrr","dash-kpi-clients","dash-kpi-leads","dash-clients-count"])
   assert(html.includes('id="'+id+'">0<')||html.includes('id="'+id+'">R$ 0<'),"KPI inicial sem zero: "+id);
-assert(html.includes('id="dash-kpi-response">—<'),"Tempo de 1ª resposta inicial sem —");
-for(const id of ["dash-tickets-new","dash-tickets-progress","dash-tickets-waiting","dash-tickets-unread","dash-tickets-active"])
+assert(!html.includes('id="dash-kpi-response"'),"Tempo de 1ª resposta duplicado no Quadro A");
+assert(html.includes('id="dash-ops-response">—<'),"Tempo de 1ª resposta inicial sem —");
+for(const id of ["dash-tickets-new","dash-tickets-progress","dash-tickets-waiting","dash-tickets-active"])
+  assert(!html.includes('id="'+id+'"'),"Contador duplicado no Dashboard: "+id);
+for(const id of ["dash-tickets-unread"])
   assert(html.includes('id="'+id+'">—<'),"Chamado inicial sem —: "+id);
 assert(html.includes('id="dashboard-status"')&&html.includes("Consultando chamados…"),
  "Estado inicial de consulta ausente");
@@ -81,3 +84,9 @@ assert(js.includes("proxiti_commercial_summary")&&js.includes("client_profiles")
  "Quadro derivado deve ler comercial e clientes reais");
 assert(js.includes("nunca exibidas como zero"),"Falha no quadro derivado não pode virar zero");
 console.log("P0 dashboard: base real derivada, manual datado e falha sem zero verificados.");
+/* Lote 5 técnico operação: campo ausente nunca vira R$ 0 no quadro real. */
+assert(js.includes("campos ausentes na resposta, nenhum R$ 0 afirmado"),
+ "Dashboard deve declarar campo ausente em vez de R$ 0");
+assert(!js.includes('Number(summary.data.accepted_cents)||0'),
+ "Dashboard não pode converter ausência em zero");
+console.log("Lote 5 dashboard: sem duplicação de contadores/resposta e sem R$ 0 falso verificados.");

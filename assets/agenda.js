@@ -45,8 +45,10 @@
      "Atualizando agenda. Os registros anteriores permanecem visíveis até a confirmação.":
      "Consultando compromissos autorizados…";
    else if(phase==="ready")
-     node.textContent="Fonte: compromissos dos chamados (ticket_appointments) · consultada em "+
+     node.textContent="Fonte: compromissos dos chamados (ticket_appointments), registro manual sem sincronização externa · consultada em "+
        new Date(lastSync).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})+
+       " · horários no fuso deste dispositivo ("+
+       (Intl.DateTimeFormat().resolvedOptions().timeZone||"fuso local")+")"+
        (Date.now()-lastSync>5*60000?" · leitura antiga: use Atualizar":"")+
        (hasMore?". Há mais compromissos disponíveis na próxima página.":".");
    else if(phase==="error")node.textContent=lastSync?
@@ -64,7 +66,7 @@
  const validRow=row=>!!tickets.get(row.ticket_id);
  function statusOf(row,ticket){
    const label=states[row.status]||"Situação desconhecida";
-   const badge=make("span",label,"ops-badge");
+   const badge=make("span",label,"ops-badge agenda-state-"+row.status);
    if(row.status==="confirmed"&&row.confirmation_channel)
      badge.title="Confirmado após contato por "+(channels[row.confirmation_channel]||row.confirmation_channel);
    if(ticket?.status==="closed")badge.title="Chamado encerrado · somente leitura";
@@ -178,7 +180,9 @@
        (row.confirmation_channel?" · "+(channels[row.confirmation_channel]||"Canal informado"):"")));
    else if(row.status==="planned")
      card.append(make("small","Horário planejado · confirmação do cliente pendente."));
-   card.append(make("small","Chamado #"+ticket.reference+" · "+ticket.subject,"academy-meta"));
+   card.append(make("small","Chamado #"+ticket.reference+" · "+ticket.subject+
+     (/\bteste\b/i.test(String(ticket.subject||""))?" · TESTE (separado da operação real)":""),
+     "academy-meta"));
    const open=make("button","Abrir chamado","secondary");open.type="button";
    open.addEventListener("click",()=>{
      if(!allowed(session()))return;

@@ -312,7 +312,8 @@
       row.append(make("span", stamp(entry.at), "agents-last"),
         make("span", agentName(entry.agentKey), "agents-history-agent"),
         make("span", (entry.actionLabel && entry.actionLabel !== entry.summary
-          ? entry.actionLabel + " — " : "") + entry.summary, "agents-history-summary"));
+          ? entry.actionLabel + " — " : "") + entry.summary +
+          (entry.object ? " · " + entry.object : ""), "agents-history-summary"));
       list.append(row);
     }
     host.append(list);
@@ -405,7 +406,7 @@
         settingsProbe, decisionsProbe, activityProbe, autoReplyProbe] =
         await Promise.all([
           probe(client.from("support_tickets")
-            .select("id,reference,subject,status,created_at,updated_at,muse_escalate,muse_urgency,muse_type,muse_triaged_at,muse_draft")
+            .select("id,reference,subject,customer_name,status,created_at,updated_at,muse_escalate,muse_urgency,muse_type,muse_triaged_at,muse_draft")
             .order("created_at", { ascending: false }).limit(100)),
           probe(client.from("commercial_quotes")
             .select("id,reference,ticket_id,status,valid_until,client_notes,issued_at,accepted_at,created_at,updated_at")
@@ -436,7 +437,7 @@
             .select("id,agent_key,kind,title,payload,source_type,source_id,status,created_at")
             .eq("status", "pending").order("created_at", { ascending: true }).limit(100)),
           probe(client.from("agent_activity")
-            .select("id,agent_key,action,summary,created_at")
+            .select("id,agent_key,action,summary,source_type,source_id,decision_id,created_at")
             .order("id", { ascending: false }).limit(50)),
           // Lote 5: prova de auto-resposta real. Sonda separada porque a
           // coluna só existe após muse_auto_reply_v1; ausente vira null e
@@ -500,7 +501,8 @@
         decisionsState: decisionsProbe.state,
         settings: model.normalizeSettings(settingsProbe.data),
         settingsState: settingsProbe.state,
-        activity: model.normalizeActivity(activityProbe.data),
+        activity: model.normalizeActivity(activityProbe.data,
+          { tickets: tickets.data, quotes: quotes.data }),
         activityState: activityProbe.state
       });
     } finally {

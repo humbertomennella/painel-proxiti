@@ -13,8 +13,8 @@ const sql = get("supabase/agents_control_v1.sql");
 // Sintaxe, carregamento e CSS equilibrado com layout móvel.
 new Script(modelJs, { filename: "assets/agents-model.js" });
 new Script(js, { filename: "assets/agents.js" });
-assert(html.includes('src="./assets/agents-model.js?v=20261222-7"'), "Modelo de agentes não carregado");
-assert(html.includes('src="./assets/agents.js?v=20261222-6"'), "Sala de agentes não carregada");
+assert(html.includes('src="./assets/agents-model.js?v=20261222-8"'), "Modelo de agentes não carregado");
+assert(html.includes('src="./assets/agents.js?v=20261222-7"'), "Sala de agentes não carregada");
 assert(html.includes('href="./assets/agents.css?v=20261222-6"'), "Estilos de agentes não carregados");
 for (const path of ["assets/agents-model.js", "assets/agents.js", "assets/agents.css"])
   assert(existsSync(new URL("../" + path, import.meta.url)), path + " ausente");
@@ -442,3 +442,18 @@ console.log("Agentes lote 4: 12 rotinas derivadas com lista acionável, checklis
 
 console.log("Agentes lote 3: fila derivada e registrada, guardião, controle real desabilitado sem SQL, histórico honesto e migração admin-only verificados.");
 console.log("Agentes lote 2: navegação admin-only, 8 departamentos, estados derivados, bloqueios exatos e resumo honesto verificados.");
+/* Lote 5: histórico com objeto/cliente/resultado derivável, ausência declarada. */
+const lote5Activity = normalizeActivity([
+  { id: 10, agent_key: "triador", action: "triage", summary: "Triagem registrada",
+    source_type: "ticket", source_id: "t1", created_at: "2026-12-22T10:00:00Z" },
+  { id: 11, agent_key: "triador", action: "triage", summary: "Triagem registrada",
+    source_type: "ticket", source_id: "fora", created_at: "2026-12-22T09:00:00Z" },
+  { id: 12, agent_key: "triador", action: "x", summary: "Registro",
+    created_at: "2026-12-22T08:00:00Z" }],
+  { tickets: [{ id: "t1", reference: 42, customer_name: "Cliente Real", subject: "PC lento" }],
+    quotes: [] });
+assert.match(lote5Activity[0].object, /Chamado #42 · cliente Cliente Real · PC lento/);
+assert.equal(lote5Activity[1].object, "Chamado de origem fora dos registros carregados");
+assert.equal(lote5Activity[2].object, "Sem objeto vinculado registrado");
+assert(js.includes("source_type,source_id,decision_id"), "Histórico deve ler a origem");
+console.log("Lote 5 agentes: histórico com objeto/cliente e ausência declarada verificados.");

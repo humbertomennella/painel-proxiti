@@ -113,6 +113,24 @@
     if(t.status==="waiting_customer")return{rank:5,label:"Aguardando cliente"};
     if(isOpen(t))return{rank:4,label:""};
     return{rank:t.status==="resolved"?6:7,label:""};};
+  // Lote 5: SLA visível com data (mini-mapa, 2 dias úteis) e ordenação real
+  // da fila por risco e idade; testes visíveis vão separados no fim.
+  const ticketSlaLabel=t=>{
+    if(!["new","triage"].includes(t.status))return "";
+    const deadline=businessDeadline(Date.parse(t.created_at));
+    if(deadline===null)return "SLA do mini-mapa não verificado (data de abertura ausente)";
+    const when=new Date(deadline).toLocaleString("pt-BR",
+      {day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+    return deadline<Date.now()?"SLA do mini-mapa vencido em "+when:
+      "SLA do mini-mapa até "+when;};
+  const sortTicketQueue=rows=>rows.sort((a,b)=>{
+    const testDelta=Number(isTestTicket(a))-Number(isTestTicket(b));
+    if(testDelta)return testDelta;
+    const rankDelta=ticketRisk(a).rank-ticketRisk(b).rank;
+    if(rankDelta)return rankDelta;
+    const aAt=Date.parse(a.created_at)||0,bAt=Date.parse(b.created_at)||0;
+    // Abertos: mais antigo primeiro. Resolvidos/encerrados: mais recente.
+    return isOpen(a)?aAt-bAt:bAt-aAt;});
   const seenKey=id=>"proxiti-inbox-seen-v1-"+state.user?.id+"-"+id;
   const readKey=id=>"proxiti-inbox-read-v1-"+state.user?.id+"-"+id;
   async function loadReadReceipts(){
@@ -266,7 +284,8 @@
     if(!state.user)return;
     const pending=[];
     for(const t of state.tickets){
-      if(t.status==="closed")continue;
+      // Badge = lista "Não lidos": testes ocultos não contam em nenhum dos dois.
+      if(t.status==="closed"||isTestTicket(t))continue;
       const fresh=["new","triage"].includes(t.status)&&!seenTicket(t.id);
       const unread=unreadMessages(t.id);
       if(!fresh&&!unread)continue;
@@ -348,7 +367,7 @@
         "Mostrar chamados de teste ocultos ("+testCount+")";
       toggle.setAttribute("aria-pressed",String(state.showTestTickets));}
     const rows=state.tickets.filter(t=>{
-      if(isTestTicket(t)&&!state.showTestTickets&&!search)return false;
+      if(isTestTicket(t)&&!state.showTestTickets)return false;
       const unread=hasAttention(t);
       if(filter==="unread"&&!unread)return false;
       if(filter==="open"&&!["new","triage"].includes(t.status))return false;
@@ -358,9 +377,12 @@
         !t.subject.toLocaleLowerCase("pt-BR").includes(search))return false;
       return true;
     });
+    sortTicketQueue(rows);
     document.dispatchEvent(new CustomEvent("proxiti-ticket-filtered",{detail:{outside:!!state.active&&!rows.some(t=>t.id===state.active.id)}}));
-    const signature=JSON.stringify([filter,search,rows.map(t=>[
-      t.id,t.status,t.assigned_to,t.customer_name,t.subject,seenTicket(t.id),unreadMessages(t.id),state.active?.id
+    const signature=JSON.stringify([filter,search,state.showTestTickets,
+      Math.floor(Date.now()/3600000),rows.map(t=>[
+      t.id,t.status,t.assigned_to,t.customer_name,t.subject,t.updated_at,
+      t.muse_escalate,seenTicket(t.id),unreadMessages(t.id),state.active?.id
     ])]);
     if(signature===state.renderedTable)return;
     state.renderedTable=signature;
@@ -386,8 +408,9 @@
       foot.append(statusPill(t.status),elem("small",staffName(t.assigned_to)));
       if(t.customer_type==="Usuário doméstico")foot.append(elem("span","Usuário doméstico","ticket-inbox-domestic"));
       if(unread||fresh)foot.append(elem("span",unread?unread+" não lida"+(unread===1?"":"s"):"Novo","ticket-inbox-unread"));
-      const risk=ticketRisk(t);
-      foot.append(elem("small",ticketAgeLabel(t)+(risk.label?" · "+risk.label:"")));
+      const risk=ticketRisk(t),sla=ticketSlaLabel(t);
+      if(risk.label)foot.append(elem("span",risk.label,"ticket-risk-badge risk-"+risk.rank));
+      foot.append(elem("small",ticketAgeLabel(t)+(sla?" · "+sla:"")));
       if(isTestTicket(t))foot.append(elem("span","TESTE","ticket-inbox-domestic"));
       card.replaceChildren(top,subject,foot);item.append(card);list.append(item);
     }
@@ -502,7 +525,7 @@
       clients:["Clientes","Contatos de chamados autorizados."],
       commercial:["Comercial","Serviços, propostas, registros de recebimento e repasses."],
       reports:["Relatórios","Indicadores de chamados autorizados."],
-      dashboard:["Dashboard","Duas perguntas, dois quadros: vendas de IA e operação de suporte."],
+      dashboard:["Dashboard","Base real derivada e operação, sem repetir os contadores de Chamados e Relatórios."],
       agents:["Agentes","Sala de controle: departamentos com estado honesto derivado dos dados acessíveis."],
       users:["Usuários","Contas e situação de acesso."],
       settings:["Configurações","Aparência, avisos e segurança da conta."]};
@@ -1049,16 +1072,25 @@
     const button=event.currentTarget;button.disabled=true;
     try{
       const ok=await query(db.rpc("proxiti_claim_ticket",{p_ticket:ticket.id}));
-      if(!ok)throw new Error("O chamado já foi assumido ou mudou de situação. Atualize a fila.");
       if(state.db!==db||state.user?.id!==uid||state.accessGeneration!==generation)return;
+      if(!ok){
+        await loadTickets();
+        throw new Error("O chamado já foi assumido ou mudou de situação; a fila foi recarregada com o dono/estado reais.");
+      }
       if(state.active?.id===ticket.id){
         state.active.assigned_to=uid;
         if(state.active.status==="new")state.active.status="triage";
-        updateTicketHeading();announceTicket();
-        notice("Chamado #"+ticket.reference+" assumido.");
+        state.renderedTable="";
+        updateTicketHeading();announceTicket();renderTickets();
+        notice("Chamado #"+ticket.reference+" assumido e registrado no servidor · "+
+          (statusNames[state.active.status]||state.active.status)+
+          " · responsável: "+(state.profile?.display_name||"você")+".");
       }
       await loadTickets();
-      if(state.active?.id===ticket.id&&can("chat"))void loadMessages();
+      if(state.ticketError&&state.active?.id===ticket.id)
+        notice("Assunção registrada no servidor, mas a fila não recarregou nesta leitura; use Atualizar para conferir dono/estado.",true);
+      if(state.active?.id===ticket.id){void loadAudit(ticket.id);
+        if(can("chat"))void loadMessages();}
     }catch(error){
       if(state.db===db&&state.user?.id===uid&&state.accessGeneration===generation)
         notice(error.message,true);

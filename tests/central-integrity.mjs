@@ -221,7 +221,7 @@ console.log("Chamados: segurança, histórico, conversa e integridade técnica v
 for(const id of ["agenda-sync-state","agenda-feedback","agenda-load-more","agenda-list","agenda-filter"]){
  assert(html.includes('id="'+id+'"'),"Agenda sem estado ou controle acessível: "+id);
 }
-assert(html.includes('src="./assets/agenda.js?v=20261222-1"'),"Módulo Agenda não carregado");
+assert(html.includes('src="./assets/agenda.js?v=20261222-2"'),"Módulo Agenda não carregado");
 const agendaJs=get("assets/agenda.js"),agendaSql=get("supabase/agenda_integrity_v10.sql");
 for(const rpc of ["proxiti_confirm_appointment","proxiti_update_appointment",
  "proxiti_reschedule_appointment"]){
@@ -372,7 +372,7 @@ for(const piece of [
 ])assert(html.includes(piece),"Refinamento incompleto: "+piece);
 assert(!html.includes('data-side-view="content"')&&!html.includes('data-ops-view="content"'),
  "Conteúdo do Site permanece na navegação");
-assert(html.includes('src="./assets/operations.js?v=20261222-1"'),
+assert(html.includes('src="./assets/operations.js?v=20261222-2"'),
  "Navegação sem versão atualizada");
 assert(get("assets/operations.js").includes("content:false"),
  "Área de conteúdo antiga não foi desativada na interface");
@@ -410,7 +410,7 @@ for(const id of [
 assert(html.includes('src="./assets/ticket-desk.js?v=20260927-3"')&&
  html.includes('src="./assets/ticket-diagnostics-core.js?v=20260927-3"')&&
  html.includes('src="./assets/muse-triage.js?v=20261206-3"')&&
- html.includes('href="./assets/ticket-desk.css?v=20260927-3"'),
+ html.includes('href="./assets/ticket-desk.css?v=20261222-1"'),
  "Assets da mesa técnica não estão carregados");
 const desk=get("assets/ticket-desk.js"),diagnostics=get("assets/ticket-diagnostics-core.js"),
  solutions=get("assets/ticket-solutions.js");
@@ -499,3 +499,31 @@ assert(get("assets/commercial-v15.js").includes("Próxima ação:")&&
  get("assets/commercial-v15.js").includes("Sem próxima ação definida"),
  "Comercial sem próxima ação derivada/declarada");
 console.log("P0 central: testes ocultos/filtro, prioridade, idade, clientes/agenda/comercial sem zero falso verificados.");
+
+/* Lote 5 técnico operação (22/12): fila, badges, assumir, agenda, clientes, comercial. */
+{
+  const ops = get("assets/operations.js"), agenda = get("assets/agenda.js"),
+    clients = get("assets/clients-v16.js"), commercial = get("assets/commercial-v15.js"),
+    layout = get("assets/layout.js");
+  assert(ops.includes("sortTicketQueue(rows)"), "Fila deve ordenar por risco/idade");
+  assert(ops.includes("SLA do mini-mapa até") && ops.includes("SLA do mini-mapa vencido em"),
+    "Fila deve mostrar a data do SLA");
+  assert(ops.includes("if(isTestTicket(t)&&!state.showTestTickets)return false;"),
+    "Busca não pode revelar teste oculto");
+  assert(ops.includes('t.status==="closed"||isTestTicket(t)'),
+    "Badge/notificações não podem contar teste oculto");
+  assert(layout.includes('badge.hidden?"":badge.textContent.trim()'),
+    "Badge lateral deve espelhar o oculto, nunca mostrar 0");
+  assert(ops.includes("assumido e registrado no servidor") &&
+    ops.includes("a fila não recarregou nesta leitura"),
+    "Assumir deve declarar estado/dono e tratar recarga falha");
+  assert(agenda.includes("sem sincronização externa") && agenda.includes("horários no fuso deste dispositivo"),
+    "Agenda deve declarar fuso e ausência de sincronização externa");
+  assert(clients.includes("state.loaded") && clients.includes("Aguardando cliente") &&
+    !clients.includes("Number(v||0)/100"),
+    "Clientes: sem zero falso na carga, sem R$ 0 por ausência, status pt-BR");
+  assert(commercial.includes("renderContactQueue") && commercial.includes("moneyOrDash") &&
+    html.includes('id="commercial-contact-queue"'),
+    "Comercial: próxima ação por contato e proposta sem R$ 0 falso");
+  console.log("Lote 5 técnico operação: fila/SLA/busca, badges, assumir, agenda, clientes e comercial verificados.");
+}
