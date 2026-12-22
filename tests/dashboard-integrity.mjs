@@ -9,7 +9,7 @@ const css=get("assets/dashboard.css");
 
 // Sintaxe válida e carregamento no HTML.
 new Script(js,{filename:"assets/dashboard.js"});
-assert(html.includes('src="./assets/dashboard.js?v=20261222-2"'),"Script do Dashboard não carregado");
+assert(html.includes('src="./assets/dashboard.js?v=20261222-3"'),"Script do Dashboard não carregado");
 assert(html.includes('href="./assets/dashboard.css?v=20261222-1"'),"Estilos do Dashboard não carregados");
 assert(existsSync(new URL("../assets/dashboard.js",import.meta.url)),"assets/dashboard.js ausente");
 assert(existsSync(new URL("../assets/dashboard.css",import.meta.url)),"assets/dashboard.css ausente");
@@ -35,8 +35,10 @@ for(const id of [...js.matchAll(/\bel\(["']([^"']+)["']\s*\)/g)].map(x=>x[1]))
   assert(ids.includes(id),"assets/dashboard.js: elemento #"+id+" não existe");
 
 // Números iniciais: zero/— , nenhum cliente inventado.
-for(const id of ["dash-kpi-mrr","dash-kpi-clients","dash-kpi-leads","dash-clients-count"])
-  assert(html.includes('id="'+id+'">0<')||html.includes('id="'+id+'">R$ 0<'),"KPI inicial sem zero: "+id);
+for(const id of ["dash-kpi-mrr","dash-kpi-clients","dash-kpi-leads"])
+  assert(html.includes('id="'+id+'">sem lançamento manual<'),
+    "KPI manual inicial deve dizer sem lançamento manual, não zero grande: "+id);
+assert(html.includes('id="dash-clients-count">0<'),"Contagem manual de clientes inicial sem zero");
 assert(!html.includes('id="dash-kpi-response"'),"Tempo de 1ª resposta duplicado no Quadro A");
 assert(html.includes('id="dash-ops-response">—<'),"Tempo de 1ª resposta inicial sem —");
 for(const id of ["dash-tickets-new","dash-tickets-progress","dash-tickets-waiting","dash-tickets-active"])
@@ -90,3 +92,11 @@ assert(js.includes("campos ausentes na resposta, nenhum R$ 0 afirmado"),
 assert(!js.includes('Number(summary.data.accepted_cents)||0'),
  "Dashboard não pode converter ausência em zero");
 console.log("Lote 5 dashboard: sem duplicação de contadores/resposta e sem R$ 0 falso verificados.");
+/* Lote A dashboard: sem zero falso em destaque e escopo de clientes. */
+assert(js.includes('"sem lançamento manual"'),"Dashboard deve rotular ausência de lançamento manual");
+assert(js.includes('"cadastro consolidado: "')&&js.includes('" · contas com acesso: "'),
+ "Clientes do dashboard devem mostrar escopo cadastro × contas com acesso");
+assert(js.includes('client.from("profiles")'),"Contas com acesso devem ser derivadas, não hardcoded");
+assert(!js.includes('"cadastro consolidado: 0'),"Escopo de clientes não pode ser hardcoded");
+assert(html.includes('id="dash-tickets-unread-scope"'),"Escopo de não lidos ausente no Dashboard");
+console.log("Lote A dashboard: sem lançamento manual, escopo clientes/não lidos verificados.");

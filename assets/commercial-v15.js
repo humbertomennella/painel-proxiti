@@ -27,8 +27,9 @@ const money=value=>core.asMoney(Number(value||0));
 // Campo ausente/inválido nunca vira R$ 0: mostra — (não verificado).
 const moneyOrDash=value=>value===null||value===undefined||value===""||
  !Number.isFinite(Number(value))?"—":money(value);
-const isTestTicket=t=>/\bteste\b/i.test(String(t?.subject||""))||
- /teste\s*[—-]\s*ignorar/i.test(String(t?.customer_name||""));
+const isTestTicket=t=>/\btestes?\b/i.test(String(t?.subject||""))||
+ /\btestes?\b/i.test(String(t?.customer_name||""))||
+ /teste\s*[—-]\s*ignorar/i.test(String(t?.subject||"")+" "+String(t?.customer_name||""));
 const timestamp=value=>value?new Date(value).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"}):"—";
 const shortDate=value=>value?new Date(value+"T12:00:00").toLocaleDateString("pt-BR"):"—";
 const read=promise=>Promise.resolve(promise).then(r=>{if(r.error)throw Error(r.error.message);return r.data;});
@@ -136,7 +137,7 @@ function renderCatalog(){
 }
 function renderTicketChoices(){
  const ticket=el("commercial-ticket"),old=state.prefill||ticket.value;
- setOptions(ticket,state.tickets.filter(t=>t.status!=="closed"),
+ setOptions(ticket,state.tickets.filter(t=>t.status!=="closed"&&!isTestTicket(t)),
   "Selecione um chamado autorizado",old,t=>"#"+t.reference+" · "+t.subject);
  if(state.prefill&&ticket.value===state.prefill)state.prefill=null;
  renderParentChoices();
@@ -154,7 +155,10 @@ function renderActionQueue(){
    return;
  }
  const today=new Date().toISOString().slice(0,10);
- const candidates=state.quotes.filter(q=>["draft","issued","accepted"].includes(q.status))
+ const testQuoteCount=state.quotes.filter(q=>{
+   const t=state.tickets.find(x=>x.id===q.ticket_id);return t&&isTestTicket(t);}).length;
+ const candidates=state.quotes.filter(q=>["draft","issued","accepted"].includes(q.status)&&
+   !isTestTicket(state.tickets.find(t=>t.id===q.ticket_id)||{}))
    .map(q=>({...q,expired:q.status==="issued"&&q.valid_until<today}))
    .sort((a,b)=>{
      const rank=q=>q.expired?0:q.status==="issued"?1:q.status==="draft"?2:3;
@@ -162,7 +166,9 @@ function renderActionQueue(){
        String(b.created_at||"").localeCompare(String(a.created_at||""));
    });
  el("commercial-actions-count").textContent=candidates.length+
-   " entre "+state.quotes.length+" propostas carregadas";
+   " acionável(is) entre "+(state.quotes.length-testQuoteCount)+
+   " propostas reais carregadas"+(testQuoteCount?
+   " · "+testQuoteCount+" proposta(s) de chamado de teste fora das ações/contatos":"");
  if(!candidates.length){
    host.append(empty("Nenhuma proposta em rascunho, aguardando resposta ou aceita entre as carregadas."));
    renderContactQueue(candidates);
@@ -254,7 +260,9 @@ function renderContactQueue(candidates){
 }
 function renderQuotes(){
  const select=el("commercial-quotes"),old=state.selected||select.value;
- setOptions(select,state.quotes,"Selecione um orçamento",old,q=>{
+ setOptions(select,state.quotes.filter(q=>
+   !isTestTicket(state.tickets.find(t=>t.id===q.ticket_id)||{})),
+  "Selecione um orçamento",old,q=>{
    const ticket=state.tickets.find(t=>t.id===q.ticket_id);
    return "Proposta #"+q.reference+" · Chamado #"+(ticket?.reference??"—")+
      " · "+(name[q.status]||q.status);
@@ -265,17 +273,19 @@ function renderQuotes(){
 function renderSummary(data){
  const count=data?.quotes===null||data?.quotes===undefined||
    !Number.isFinite(Number(data.quotes))?"—":String(Number(data.quotes));
+ const moneyOrManual=v=>v===null||v===undefined||v===""||!Number.isFinite(Number(v))?"—":
+   Number(v)===0?"sem lançamento manual":money(v);
  const pairs=[
- ["commercial-kpi-quotes",count],
- ["commercial-kpi-approved",moneyOrDash(data?.accepted_cents)],
- ["commercial-kpi-received",moneyOrDash(data?.received_cents)],
- ["commercial-kpi-planned",moneyOrDash(data?.payout_planned_cents)],
- ["commercial-kpi-paid",moneyOrDash(data?.payout_recorded_cents)]];
+ ["commercial-kpi-quotes",count==="0"?"sem proposta registrada":count],
+ ["commercial-kpi-approved",moneyOrManual(data?.accepted_cents)],
+ ["commercial-kpi-received",moneyOrManual(data?.received_cents)],
+ ["commercial-kpi-planned",moneyOrManual(data?.payout_planned_cents)],
+ ["commercial-kpi-paid",moneyOrManual(data?.payout_recorded_cents)]];
  for(const [id,value] of pairs)el(id).textContent=value;
- for(const [id,value] of [["reports-commercial-approved",moneyOrDash(data?.accepted_cents)],
-   ["reports-commercial-received",moneyOrDash(data?.received_cents)],
-   ["reports-commercial-planned",moneyOrDash(data?.payout_planned_cents)],
-   ["reports-commercial-paid",moneyOrDash(data?.payout_recorded_cents)]])el(id).textContent=value;
+ for(const [id,value] of [["reports-commercial-approved",moneyOrManual(data?.accepted_cents)],
+   ["reports-commercial-received",moneyOrManual(data?.received_cents)],
+   ["reports-commercial-planned",moneyOrManual(data?.payout_planned_cents)],
+   ["reports-commercial-paid",moneyOrManual(data?.payout_recorded_cents)]])el(id).textContent=value;
  el("reports-commercial-status").textContent=
    "Resumo financeiro consultado no servidor. Valores registrados manualmente.";
 }

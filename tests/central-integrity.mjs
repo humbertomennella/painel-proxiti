@@ -221,7 +221,7 @@ console.log("Chamados: segurança, histórico, conversa e integridade técnica v
 for(const id of ["agenda-sync-state","agenda-feedback","agenda-load-more","agenda-list","agenda-filter"]){
  assert(html.includes('id="'+id+'"'),"Agenda sem estado ou controle acessível: "+id);
 }
-assert(html.includes('src="./assets/agenda.js?v=20261222-2"'),"Módulo Agenda não carregado");
+assert(html.includes('src="./assets/agenda.js?v=20261222-3"'),"Módulo Agenda não carregado");
 const agendaJs=get("assets/agenda.js"),agendaSql=get("supabase/agenda_integrity_v10.sql");
 for(const rpc of ["proxiti_confirm_appointment","proxiti_update_appointment",
  "proxiti_reschedule_appointment"]){
@@ -372,7 +372,7 @@ for(const piece of [
 ])assert(html.includes(piece),"Refinamento incompleto: "+piece);
 assert(!html.includes('data-side-view="content"')&&!html.includes('data-ops-view="content"'),
  "Conteúdo do Site permanece na navegação");
-assert(html.includes('src="./assets/operations.js?v=20261222-2"'),
+assert(html.includes('src="./assets/operations.js?v=20261222-3"'),
  "Navegação sem versão atualizada");
 assert(get("assets/operations.js").includes("content:false"),
  "Área de conteúdo antiga não foi desativada na interface");
@@ -526,4 +526,51 @@ console.log("P0 central: testes ocultos/filtro, prioridade, idade, clientes/agen
     html.includes('id="commercial-contact-queue"'),
     "Comercial: próxima ação por contato e proposta sem R$ 0 falso");
   console.log("Lote 5 técnico operação: fila/SLA/busca, badges, assumir, agenda, clientes e comercial verificados.");
+}
+/* Lote A: testes fora da verdade, primeira tela honesta, contagem coerente. */
+{
+  const overviewModel=get("assets/overview-model.js"),overview=get("assets/overview.js"),
+    operations=get("assets/operations.js"),commercial=get("assets/commercial-v15.js"),
+    agenda=get("assets/agenda.js"),clients=get("assets/clients-v16.js");
+  for(const [name,src] of [["overview-model",overviewModel],["operations",operations],
+      ["commercial",commercial],["agenda",agenda],["clients",clients]])
+    assert(src.includes("\\btestes?\\b")&&src.includes("customer_name"),
+      name+": teste marcado em assunto ou nome deve ficar fora da verdade");
+  assert(!overview.includes("Sua operação está organizada"),
+    "Primeira tela nunca pode dizer organizada (SLA vencido inclusive)");
+  assert(overviewModel.includes("nextStep")&&overviewModel.includes("overdue")&&
+    overview.includes("Há SLA vencido"),"Próximo passo único/SLA vencido ausente no Início");
+  assert(overview.includes("Dono do próximo passo")&&overview.includes("Prazo:"),
+    "Próximo passo sem dono/prazo nomeados");
+  assert(overviewModel.includes("unreadActive")&&overviewModel.includes("unreadResolved"),
+    "Escopo de não lidos (ativos × resolvidos) ausente");
+  assert(operations.includes("realRows")&&operations.includes("fora da contagem real"),
+    "Contagem da fila deve ser coerente com testes visíveis (nunca 14 de 11)");
+  assert(operations.includes("Testes visíveis — ocultar")&&
+    operations.includes("Testes VISÍVEIS nesta lista"),
+    "Rótulo deve dizer testes visíveis quando estão visíveis");
+  assert(commercial.includes("testQuoteCount")&&commercial.includes("fora das ações/contatos"),
+    "Proposta de chamado de teste fora das ações comerciais");
+  assert(agenda.includes("compromisso(s) de teste fora da agenda acionável"),
+    "Agendamento de teste fora da agenda acionável");
+  // Modelo puro executado: teste fora, SLA vencido vira próximo passo.
+  const sandbox={window:{}};new Script(overviewModel).runInNewContext(sandbox);
+  const model=sandbox.window.PROXITI_OVERVIEW_MODEL;
+  const now=Date.parse("2026-12-22T13:00:00Z");
+  const summary=model.summarize([
+    {id:"t1",reference:12,subject:"Teste Muse",customer_name:"TESTE — IGNORAR",status:"new",created_at:"2026-12-01T12:00:00Z"},
+    {id:"t2",reference:4,subject:"teste",customer_name:"Alguém",status:"triage",created_at:"2026-12-01T12:00:00Z"},
+    {id:"r1",reference:20,subject:"Computador não liga",customer_name:"Cliente Real",status:"new",created_at:"2026-12-15T12:00:00Z",assigned_to:null},
+    {id:"r2",reference:21,subject:"Rede lenta",customer_name:"Outra Cliente",status:"resolved",created_at:"2026-12-20T12:00:00Z"}
+  ],{seen:()=>true,unread:id=>id==="r2"?2:0,canReadMessages:true,messagesReady:true,at:now});
+  assert.equal(summary.testCount,2,"Testes devem ser contados à parte");
+  assert.equal(summary.active,1,"Teste não pode entrar nos ativos");
+  assert.equal(summary.overdue,1,"SLA vencido real deve ser contado");
+  assert.equal(summary.nextStep.reference,20,"Próximo passo deve ser o real mais crítico");
+  assert.match(summary.nextStep.owner,/sem responsável registrado/,"Dono ausente deve ser declarado");
+  assert.match(summary.nextStep.riskLabel,/SLA do mini-mapa vencido/,"Prazo/SLA do próximo passo ausente");
+  assert.equal(summary.unreadActive,0);assert.equal(summary.unreadResolved,1);
+  assert(!summary.recent.some(t=>t.reference===12||t.reference===4),
+    "Teste vazou para Para acompanhar agora");
+  console.log("Lote A: testes fora, próximo passo com dono/prazo, contagem coerente verificados.");
 }

@@ -12,7 +12,10 @@
  const allowed=value=>!!value?.client&&!!value?.user&&value.profile?.status==="active"&&
    (value.profile.role==="administrator"||value.profile.permissions?.tickets_view===true);
  const admin=value=>value.profile?.role==="administrator"&&value.profile?.status==="active";
- const canAct=(value,ticket)=>allowed(value)&&ticket&&
+ const isTestTicket=t=>/\btestes?\b/i.test(String(t?.subject||""))||
+   /\btestes?\b/i.test(String(t?.customer_name||""))||
+   /teste\s*[—-]\s*ignorar/i.test(String(t?.subject||"")+" "+String(t?.customer_name||""));
+ const canAct=(value,ticket)=>allowed(value)&&ticket&&!isTestTicket(ticket)&&
    !["closed","resolved"].includes(ticket.status)&&
    (admin(value)||ticket.assigned_to===value.user.id);
  const make=(tag,text="",className="")=>{
@@ -181,7 +184,7 @@
    else if(row.status==="planned")
      card.append(make("small","Horário planejado · confirmação do cliente pendente."));
    card.append(make("small","Chamado #"+ticket.reference+" · "+ticket.subject+
-     (/\bteste\b/i.test(String(ticket.subject||""))?" · TESTE (separado da operação real)":""),
+     (isTestTicket(ticket)?" · TESTE (fora da operação real)":""),
      "academy-meta"));
    const open=make("button","Abrir chamado","secondary");open.type="button";
    open.addEventListener("click",()=>{
@@ -231,7 +234,9 @@
  function render(){
    const active=session();
    if(!allowed(active)){clear();return;}
-   const now=Date.now(),visible=entries.filter(row=>validRow(row)&&
+   const now=Date.now(),testHidden=entries.filter(row=>validRow(row)&&
+     isTestTicket(tickets.get(row.ticket_id))).length;
+   const visible=entries.filter(row=>validRow(row)&&!isTestTicket(tickets.get(row.ticket_id))&&
      (currentFilter==="all"||(
        !["closed","resolved"].includes(tickets.get(row.ticket_id)?.status)&&
        ["planned","confirmed"].includes(row.status)&&
@@ -246,7 +251,8 @@
      (loadFailed&&!lastSync)?"não verificado":
      visible.length+" exibido"+(visible.length===1?"":"s")+
      (hasMore?" · há mais páginas":"")+
-     (currentFilter==="upcoming"?" · planejados e confirmados":" · histórico acessível");
+     (currentFilter==="upcoming"?" · planejados e confirmados":" · histórico acessível")+
+     (testHidden?" · "+testHidden+" compromisso(s) de teste fora da agenda acionável":"");
    el("agenda-load-more").hidden=!hasMore;
    el("agenda-load-more").disabled=fetching;
  }
@@ -276,7 +282,7 @@
      if(!current(gen,active))return;
      const batch=rows.slice(0,PAGE_SIZE),ids=[...new Set(batch.map(x=>x.ticket_id))];
      const linked=ids.length?await query(active.client.from("support_tickets")
-       .select("id,reference,subject,assigned_to,status").in("id",ids)):[];
+       .select("id,reference,subject,customer_name,assigned_to,status").in("id",ids)):[];
      if(!current(gen,active))return;
      if(!more){entries=[];tickets.clear();loaded=0;}
      for(const item of linked)tickets.set(item.id,item);

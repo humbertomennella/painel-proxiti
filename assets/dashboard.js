@@ -55,9 +55,10 @@ async function loadReal(){
     .then(r=>r.error?{data:null,count:null,error:r.error}
       :{data:r.data,count:r.count??null,error:null})
     .catch(error=>({data:null,count:null,error}));
-  const [summary,clients]=await Promise.all([
+  const [summary,clients,accounts]=await Promise.all([
     probe(client.rpc("proxiti_commercial_summary")),
-    probe(client.from("client_profiles").select("id",{count:"exact",head:true}))
+    probe(client.from("client_profiles").select("id",{count:"exact",head:true})),
+    probe(client.from("profiles").select("id",{count:"exact",head:true}))
   ]);
   if(epoch!==realEpoch)return;
   const failed=[];
@@ -67,10 +68,12 @@ async function loadReal(){
      cents(summary.data.received_cents)!==null&&cents(summary.data.quotes)!==null){
     const accepted=cents(summary.data.accepted_cents);
     const received=cents(summary.data.received_cents);
-    set("dash-real-quotes",String(cents(summary.data.quotes)));
-    set("dash-real-accepted",money(accepted/100));
-    set("dash-real-received",money(received/100));
-    set("dash-real-balance",money(Math.max(accepted-received,0)/100));
+    const moneyOrManual=v=>v===0?"sem lançamento manual":money(v/100);
+    set("dash-real-quotes",cents(summary.data.quotes)===0?
+      "sem proposta registrada":String(cents(summary.data.quotes)));
+    set("dash-real-accepted",moneyOrManual(accepted));
+    set("dash-real-received",moneyOrManual(received));
+    set("dash-real-balance",moneyOrManual(Math.max(accepted-received,0)));
   }else{
     for(const id of ["dash-real-quotes","dash-real-accepted","dash-real-received","dash-real-balance"])set(id,"—");
     failed.push("resumo comercial não verificado — "+
@@ -78,10 +81,18 @@ async function loadReal(){
         Number(summary.error?.status)===401||summary.error?.code==="42501"?
         "leitura recusada (401/403)":"falha de leitura"));
   }
-  if(clients.error||clients.count===null){
-    set("dash-real-clients","—");
+  const registry=clients.error||clients.count===null?null:clients.count;
+  const access=accounts.error||accounts.count===null?null:accounts.count;
+  if(registry===null&&access===null){
+    set("dash-real-clients","não verificado");
     failed.push("clientes não verificados — falha de leitura");
-  }else set("dash-real-clients",String(clients.count));
+  }else{
+    set("dash-real-clients","cadastro consolidado: "+
+      (registry===null?"não verificado":registry)+
+      " · contas com acesso: "+(access===null?"não verificado":access));
+    if(registry===null)failed.push("cadastro consolidado não verificado — falha de leitura");
+    if(access===null)failed.push("contas com acesso não verificadas — falha de leitura");
+  }
   status.textContent=failed.length?
     "Fontes não verificadas (nunca exibidas como zero): "+failed.join("; ")+".":
     "Derivado da base real às "+new Date().toLocaleTimeString("pt-BR",
@@ -102,9 +113,11 @@ function rate(numerator,denominator){
   return Math.round(numerator/denominator*100)+"%";
 }
 function renderKpis(){
-  el("dash-kpi-mrr").textContent=money(mrr());
-  el("dash-kpi-clients").textContent=String(activeClients().length);
-  el("dash-kpi-leads").textContent=String(num(state.funnel.leads,0));
+  el("dash-kpi-mrr").textContent=mrr()===0?"sem lançamento manual":money(mrr());
+  el("dash-kpi-clients").textContent=activeClients().length===0?
+    "sem lançamento manual":String(activeClients().length);
+  el("dash-kpi-leads").textContent=num(state.funnel.leads,0)===0?
+    "sem lançamento manual":String(num(state.funnel.leads,0));
   // Tempo de 1ª resposta aparece uma vez só (Quadro B), sem medição inventada.
   el("dash-ops-response").textContent="—";
 }
@@ -116,6 +129,11 @@ function renderTickets(detail){
     "Chamados não verificados nesta leitura; nenhum zero é afirmado.";return;}
   ticketsLoaded=true;
   el("dash-tickets-unread").textContent=detail.unread===null||detail.unread===undefined?"—":String(detail.unread);
+  const scope=el("dash-tickets-unread-scope");
+  if(scope)scope.textContent=detail.unread===null||detail.unread===undefined?
+    "Escopo não verificado nesta leitura (testes fora)":
+    "Escopo: "+detail.unreadActive+" em ativos + "+detail.unreadResolved+
+    " em resolvidos aguardando leitura; encerrados e testes fora";
   el("dashboard-status").textContent="Pendências lidas às "+
     new Date(detail.at||Date.now()).toLocaleTimeString("pt-BR")+
     " · contadores por status em Chamados e Relatórios.";
@@ -166,6 +184,7 @@ function setGoal(barId,labelId,value,target,label){
 function renderGoals(){
   const current=mrr();
   setGoal("dash-goal-mrr-bar","dash-goal-mrr-label",current,1500,
+    current===0?"sem lançamento manual (meta R$ 1.500–2.500)":
     money(current)+" de R$ 1.500–2.500");
   const ia=activeClients().filter(client=>/ia|automa/i.test(client.plan)).length;
   const managed=activeClients().filter(client=>/ti gerenciada|gerenciada/i.test(client.plan)).length;
