@@ -198,3 +198,22 @@ html[data-theme] body.workspace-mode #profile-section>.profile-page-head{
   grid-template-columns:minmax(0,4fr) minmax(175px,.95fr);
  }
 }
+
+/* P0 responsivo: entre 768px e 1199px a sidebar expandida EMPURRA o
+   conteúdo (a coluna do grid acompanha), nunca cobre/corta a esquerda.
+   Antes o grid ficava em 72px e a sidebar fixa de 240px sobrepunha o
+   conteúdo em ~1021px. Abaixo de 768px continua gaveta (drawer). */
+@media(min-width:768px) and (max-width:1199px){
+ html[data-theme] body.workspace-mode .panel{grid-template-columns:72px minmax(0,1fr)}
+ html[data-theme] body.workspace-mode .panel:not(.sidebar-collapsed){grid-template-columns:240px minmax(0,1fr)}
+ html[data-theme] body.workspace-mode .panel:not(.sidebar-collapsed) .app-sidebar{width:240px;box-shadow:none}
+ html[data-theme] body.workspace-mode .panel:not(.sidebar-collapsed) :is(.side-label,.reskin-help-copy){display:block}
+ html[data-theme] body.workspace-mode .panel:not(.sidebar-collapsed) .side-count{display:inline-flex}
+ html[data-theme] body.workspace-mode .panel:not(.sidebar-collapsed) :is(.side-link,.side-home,.reskin-help){justify-content:flex-start;padding:10px 12px}
+ html[data-theme] body.workspace-mode .panel-main{min-width:0}
+}
+@media(max-width:767px){
+ html[data-theme] body.workspace-mode .panel-main{grid-column:auto;min-width:0}
+ html[data-theme] body.workspace-mode .ops-view{min-width:0}
+ html[data-theme] body.workspace-mode :is(img,table,pre){max-width:100%}
+}

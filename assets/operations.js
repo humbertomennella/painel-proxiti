@@ -2,7 +2,7 @@
   "use strict";
   const el = id => document.getElementById(id);
   const state = { db:null, user:null, profile:null, tickets:[], staff:[], active:null,
-    channel:null, poll:null, heartbeat:null, currentView:"tickets", loading:false,accessGeneration:0,ticketsReady:false,ticketError:false,ticketLastUpdated:0,threadRevision:0,threadRows:new Map(),threadExpanded:false,threadHasMore:false,threadOlderBusy:false,ticketIds:null,messageIds:null,restoreTicketId:null,restoreScroll:null,messageCheckBusy:false,messageCheckPromise:null,messageReady:false,messagesCapped:false,readIssue:false,ticketFilter:"all",ticketSearch:"",messageRows:[],renderedTable:"",renderedThread:"",seenFallback:new Set(),readFallback:new Map(),readReceipts:new Map(),receiptsReady:false,readFetch:null,readSaving:new Set(),toastTimer:null };
+    channel:null, poll:null, heartbeat:null, currentView:"tickets", loading:false,accessGeneration:0,ticketsReady:false,ticketError:false,ticketLastUpdated:0,threadRevision:0,threadRows:new Map(),threadExpanded:false,threadHasMore:false,threadOlderBusy:false,ticketIds:null,messageIds:null,restoreTicketId:null,restoreScroll:null,messageCheckBusy:false,messageCheckPromise:null,messageReady:false,messagesCapped:false,readIssue:false,ticketFilter:"all",ticketSearch:"",showTestTickets:false,messageRows:[],renderedTable:"",renderedThread:"",seenFallback:new Set(),readFallback:new Map(),readReceipts:new Map(),receiptsReady:false,readFetch:null,readSaving:new Set(),toastTimer:null };
   const statusNames = {new:"Aberto",triage:"Em triagem",in_progress:"Em atendimento",
     waiting_customer:"Aguardando cliente",resolved:"Resolvido",closed:"Encerrado"};
   const permNames = {tickets_view:"Consultar chamados",tickets_claim:"Assumir chamados",
@@ -86,6 +86,33 @@
 
   // Leituras persistidas no Supabase; armazenamento local serve só antes da primeira sincronização.
   const isOpen=t=>!["resolved","closed"].includes(t.status);
+  // P0: chamado de teste fica oculto por padrão (filtro visível mostra);
+  // ocultar é exibição, nunca exclusão. Prioridade: prazo do mini-mapa
+  // (2 dias úteis) vencido/vencendo, parado >48h, escalonado, idade.
+  const isTestTicket=t=>/\bteste\b/i.test(String(t?.subject||""))||
+    /teste\s*[—-]\s*ignorar/i.test(String(t?.customer_name||""));
+  const businessDeadline=ms=>{if(!Number.isFinite(ms))return null;
+    const d=new Date(ms);d.setHours(12,0,0,0);let left=2;
+    while(left>0){d.setDate(d.getDate()+1);if(d.getDay()!==0&&d.getDay()!==6)left--;}
+    d.setHours(23,59,59,999);return d.getTime();};
+  const ticketAgeLabel=t=>{const at=Date.parse(t.created_at);
+    if(!Number.isFinite(at))return "idade não verificada";
+    const hours=Math.max(0,Math.floor((Date.now()-at)/3600000));
+    return hours<1?"aberto há menos de 1h":hours<48?"aberto há "+hours+"h":
+      "aberto há "+Math.floor(hours/24)+" dia(s)";};
+  const ticketRisk=t=>{const now=Date.now(),created=Date.parse(t.created_at),
+      touched=Date.parse(t.updated_at)||created;
+    if(["new","triage"].includes(t.status)){
+      const deadline=businessDeadline(created);
+      if(deadline!==null&&deadline<now)return{rank:0,label:"Mini-mapa vencido (prazo de 2 dias úteis)"};
+      if(deadline!==null&&deadline<=now+86400000)return{rank:1,label:"Mini-mapa vence em até 1 dia"};
+    }
+    if(isOpen(t)&&t.status!=="waiting_customer"&&Number.isFinite(touched)&&now-touched>48*3600000)
+      return{rank:2,label:"Parado há mais de 48h"};
+    if(t.muse_escalate&&isOpen(t))return{rank:3,label:"Escalonado para revisão"};
+    if(t.status==="waiting_customer")return{rank:5,label:"Aguardando cliente"};
+    if(isOpen(t))return{rank:4,label:""};
+    return{rank:t.status==="resolved"?6:7,label:""};};
   const seenKey=id=>"proxiti-inbox-seen-v1-"+state.user?.id+"-"+id;
   const readKey=id=>"proxiti-inbox-read-v1-"+state.user?.id+"-"+id;
   async function loadReadReceipts(){
@@ -289,14 +316,21 @@
   }
 
   function updateMetrics(){
-    const count=condition=>state.tickets.filter(condition).length;
+    if(!state.ticketsReady){
+      for(const id of ["ticket-metric-open","ticket-metric-progress","ticket-metric-waiting",
+        "ticket-metric-resolved","ticket-metric-closed","ticket-filter-all-count",
+        "ticket-filter-unread-count"])el(id).textContent="—";
+      return;
+    }
+    const real=state.tickets.filter(t=>!isTestTicket(t));
+    const count=condition=>real.filter(condition).length;
     el("ticket-metric-open").textContent=String(count(t=>["new","triage"].includes(t.status)));
     el("ticket-metric-progress").textContent=String(count(t=>t.status==="in_progress"));
     el("ticket-metric-waiting").textContent=String(count(t=>t.status==="waiting_customer"));
     el("ticket-metric-resolved").textContent=String(count(t=>t.status==="resolved"));
     el("ticket-metric-closed").textContent=String(count(t=>t.status==="closed"));
-    el("ticket-filter-all-count").textContent=String(state.tickets.length);
-    el("ticket-filter-unread-count").textContent=String(state.tickets.filter(hasAttention).length);
+    el("ticket-filter-all-count").textContent=String(real.length);
+    el("ticket-filter-unread-count").textContent=String(real.filter(hasAttention).length);
     for(const node of document.querySelectorAll("[data-ticket-filter]")){
       const active=node.dataset.ticketFilter===state.ticketFilter;
       node.classList.toggle("active",active);node.setAttribute("aria-pressed",String(active));
@@ -306,7 +340,15 @@
     if(!state.user)return;
     updateMetrics();
     const filter=state.ticketFilter,search=state.ticketSearch.trim().toLocaleLowerCase("pt-BR");
+    const testCount=state.tickets.filter(isTestTicket).length;
+    const toggle=el("ticket-show-tests");
+    if(toggle){toggle.hidden=!testCount&&!state.showTestTickets;
+      toggle.textContent=state.showTestTickets?
+        "Ocultar chamados de teste ("+testCount+")":
+        "Mostrar chamados de teste ocultos ("+testCount+")";
+      toggle.setAttribute("aria-pressed",String(state.showTestTickets));}
     const rows=state.tickets.filter(t=>{
+      if(isTestTicket(t)&&!state.showTestTickets&&!search)return false;
       const unread=hasAttention(t);
       if(filter==="unread"&&!unread)return false;
       if(filter==="open"&&!["new","triage"].includes(t.status))return false;
@@ -323,8 +365,13 @@
     if(signature===state.renderedTable)return;
     state.renderedTable=signature;
     const list=el("ticket-list");list.replaceChildren();
-    if(!rows.length)list.append(elem("p",state.tickets.length?
-      "Nenhum chamado corresponde aos filtros.":"A fila está vazia. Novos chamados aparecerão aqui.","ticket-list-empty"));
+    if(!rows.length)list.append(elem("p",!state.ticketsReady?
+      (state.ticketError?"Fila não verificada — a leitura falhou; nenhum zero é afirmado. Use Atualizar.":
+        "Consultando a fila autorizada…"):
+      state.tickets.length?
+      "Nenhum chamado corresponde aos filtros."+(testCount&&!state.showTestTickets?
+        " "+testCount+" chamado(s) de teste oculto(s) pelo filtro.":""):
+      "A fila está vazia (verificado nesta leitura). Novos chamados aparecerão aqui.","ticket-list-empty"));
     for(const t of rows){
       const unread=unreadMessages(t.id),fresh=t.status!=="closed"&&!seenTicket(t.id)&&["new","triage"].includes(t.status);
       const item=elem("div","","ticket-inbox-item");item.setAttribute("role","listitem");
@@ -339,9 +386,14 @@
       foot.append(statusPill(t.status),elem("small",staffName(t.assigned_to)));
       if(t.customer_type==="Usuário doméstico")foot.append(elem("span","Usuário doméstico","ticket-inbox-domestic"));
       if(unread||fresh)foot.append(elem("span",unread?unread+" não lida"+(unread===1?"":"s"):"Novo","ticket-inbox-unread"));
+      const risk=ticketRisk(t);
+      foot.append(elem("small",ticketAgeLabel(t)+(risk.label?" · "+risk.label:"")));
+      if(isTestTicket(t))foot.append(elem("span","TESTE","ticket-inbox-domestic"));
       card.replaceChildren(top,subject,foot);item.append(card);list.append(item);
     }
-    el("ticket-table-result").textContent=rows.length+" de "+state.tickets.length;
+    el("ticket-table-result").textContent=!state.ticketsReady?"não verificado":
+      rows.length+" de "+state.tickets.filter(t=>!isTestTicket(t)).length+" reais"+
+      (testCount?" · "+testCount+" teste(s) "+(state.showTestTickets?"visível(is)":"oculto(s)"):"");
   }
   async function checkNewMessages(){
     if(!state.db||!can("chat")||!can("tickets_view"))return;
@@ -389,14 +441,14 @@
     if(!can("tickets_view")){status.textContent="Acesso restrito.";return;}
     if(!state.ticketsReady){status.textContent=state.ticketError?"Consulta indisponível. Use Atualizar em Chamados.":"Consultando chamados autorizados…";return;}
     const people=new Map();
-    for(const ticket of state.tickets){
+    for(const ticket of state.tickets.filter(t=>!isTestTicket(t))){
       const email=String(ticket.customer_email||"").trim(),name=String(ticket.customer_name||"").trim();
       const key=(email||name+"|"+String(ticket.customer_phone||"")).toLocaleLowerCase("pt-BR");
       if(!key)continue;
       if(!people.has(key))people.set(key,{name:name||"Cliente sem nome informado",email,phone:ticket.customer_phone||"",count:0});
       people.get(key).count++;
     }
-    status.textContent=people.size+" "+(people.size===1?"contato":"contatos")+" nos até 100 chamados recentes acessíveis à sua conta.";
+    status.textContent=people.size+" "+(people.size===1?"contato":"contatos")+" nos chamados reais recentes acessíveis (testes fora da contagem).";
     if(!people.size){list.append(elem("p","Nenhum contato disponível entre os chamados autorizados.","ops-muted"));return;}
     for(const person of people.values()){
       const card=elem("article","","central-module-card");card.append(elem("h3",person.name));
@@ -417,8 +469,9 @@
       for(const key of ["total","open","progress","waiting","resolved","closed"])el("reports-"+key).textContent="—";
       status.textContent=can("tickets_view")?"Consultando chamados autorizados…":"Acesso restrito.";return;
     }
-    const count=key=>state.tickets.filter(t=>key==="open"?["new","triage"].includes(t.status):t.status===key).length;
-    const metrics={total:state.tickets.length,open:count("open"),progress:count("in_progress"),waiting:count("waiting_customer"),resolved:count("resolved"),closed:count("closed")};
+    const realTickets=state.tickets.filter(t=>!isTestTicket(t));
+    const count=key=>realTickets.filter(t=>key==="open"?["new","triage"].includes(t.status):t.status===key).length;
+    const metrics={total:realTickets.length,open:count("open"),progress:count("in_progress"),waiting:count("waiting_customer"),resolved:count("resolved"),closed:count("closed")};
     for(const [key,value] of Object.entries(metrics))el("reports-"+key).textContent=String(value);
     status.textContent=state.ticketError?"Última consulta disponível; atualização temporariamente indisponível.":
       "Indicadores dos chamados acessíveis, consultados às "+new Date(state.ticketLastUpdated).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+".";
@@ -583,7 +636,7 @@
     if(!state.ticketsReady)overviewStatus("loading");
     try{
       const tickets=await query(db.from("support_tickets")
-        .select("id,reference,customer_name,customer_email,customer_phone,subject,description,status,source,assigned_to,created_at,customer_type,muse_urgency,muse_type,muse_escalate,muse_triaged_at,muse_summary,muse_draft")
+        .select("id,reference,customer_name,customer_email,customer_phone,subject,description,status,source,assigned_to,created_at,updated_at,customer_type,muse_urgency,muse_type,muse_escalate,muse_triaged_at,muse_summary,muse_draft")
         .order("created_at",{ascending:false}).limit(100));
       if(!same())return;
       state.tickets=tickets;
@@ -599,7 +652,7 @@
         toast(newArrivals.length===1?"Novo chamado recebido na Central Técnica.":newArrivals.length+" novos chamados recebidos.");
         browserNotice("ticket",newArrivals[0]?.id);
       }
-      const active=state.tickets.filter(isOpen).length;
+      const active=state.tickets.filter(t=>isOpen(t)&&!isTestTicket(t)).length;
       el("overview-open").textContent=active===1?"1 chamado ativo":active+" chamados ativos";
       void updatePresence();
       if(state.restoreTicketId&&!state.active){
@@ -856,7 +909,7 @@
     if(state.heartbeat)clearInterval(state.heartbeat);
     if(state.channel&&state.db)void state.db.removeChannel(state.channel);
     if(state.toastTimer)clearTimeout(state.toastTimer);
-    Object.assign(state,{db:null,user:null,profile:null,tickets:[],staff:[],active:null,channel:null,poll:null,heartbeat:null,loading:false,accessGeneration:nextGeneration,ticketsReady:false,ticketError:false,ticketLastUpdated:0,threadRevision:0,threadRows:new Map(),threadExpanded:false,threadHasMore:false,threadOlderBusy:false,ticketIds:null,messageIds:null,restoreTicketId:null,restoreScroll:null,messageCheckBusy:false,messageCheckPromise:null,messageReady:false,messagesCapped:false,readIssue:false,ticketFilter:"all",ticketSearch:"",messageRows:[],renderedTable:"",renderedThread:"",seenFallback:new Set(),readFallback:new Map(),readReceipts:new Map(),receiptsReady:false,readFetch:null,readSaving:new Set(),toastTimer:null});
+    Object.assign(state,{db:null,user:null,profile:null,tickets:[],staff:[],active:null,channel:null,poll:null,heartbeat:null,loading:false,accessGeneration:nextGeneration,ticketsReady:false,ticketError:false,ticketLastUpdated:0,threadRevision:0,threadRows:new Map(),threadExpanded:false,threadHasMore:false,threadOlderBusy:false,ticketIds:null,messageIds:null,restoreTicketId:null,restoreScroll:null,messageCheckBusy:false,messageCheckPromise:null,messageReady:false,messagesCapped:false,readIssue:false,ticketFilter:"all",ticketSearch:"",showTestTickets:false,messageRows:[],renderedTable:"",renderedThread:"",seenFallback:new Set(),readFallback:new Map(),readReceipts:new Map(),receiptsReady:false,readFetch:null,readSaving:new Set(),toastTimer:null});
     el("alert-toast").hidden=true;el("notifications-panel").hidden=true;
     el("notifications-toggle").setAttribute("aria-expanded","false");
     el("notifications-count").hidden=true;el("ticket-badge").hidden=true;
@@ -941,6 +994,8 @@
     browserPermissionLabel();
   });
   browserPermissionLabel();
+  el("ticket-show-tests")?.addEventListener("click",()=>{
+    state.showTestTickets=!state.showTestTickets;state.renderedTable="";renderTickets();});
   for(const n of document.querySelectorAll("[data-ticket-filter]"))n.addEventListener("click",()=>{
     state.ticketFilter=n.dataset.ticketFilter;remember("ticket-filter",state.ticketFilter);
     state.renderedTable="";renderTickets();

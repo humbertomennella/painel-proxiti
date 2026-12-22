@@ -9,8 +9,8 @@ const css=get("assets/dashboard.css");
 
 // Sintaxe válida e carregamento no HTML.
 new Script(js,{filename:"assets/dashboard.js"});
-assert(html.includes('src="./assets/dashboard.js?v=20261207-1"'),"Script do Dashboard não carregado");
-assert(html.includes('href="./assets/dashboard.css?v=20261207-1"'),"Estilos do Dashboard não carregados");
+assert(html.includes('src="./assets/dashboard.js?v=20261222-1"'),"Script do Dashboard não carregado");
+assert(html.includes('href="./assets/dashboard.css?v=20261222-1"'),"Estilos do Dashboard não carregados");
 assert(existsSync(new URL("../assets/dashboard.js",import.meta.url)),"assets/dashboard.js ausente");
 assert(existsSync(new URL("../assets/dashboard.css",import.meta.url)),"assets/dashboard.css ausente");
 assert.equal((css.match(/{/g)||[]).length,(css.match(/}/g)||[]).length,"CSS do Dashboard desbalanceado");
@@ -48,14 +48,13 @@ assert(html.includes('id="dash-funnel-leads"')&&html.includes('value="0"'),
 assert(html.includes('id="dash-funnel-rate-diag">—<')&&html.includes('id="dash-funnel-rate-close">—<'),
  "Taxas do funil sem denominador devem mostrar —");
 assert(html.includes("9 posts")||html.includes('value="9"'),"Instagram sem os 9 posts verificados");
-assert(html.includes("Verificado em 6 Dec 2026; meta: 50 seguidores ao abrir o perfil"),
- "Nota de verificação do Instagram ausente");
-assert(html.includes("Conta privada"),"Instagram deve indicar conta privada");
+assert(html.includes("verificado em 6 Dec 2026; estado atual do @proxi_ti não verificado"),
+ "Nota de verificação do Instagram ausente/desatualizada sem rótulo");
 assert(html.includes("R$ 1.500–2.500")&&html.includes("0 de 2 clientes de IA")&&
  html.includes("0 de 1 cliente de TI gerenciada")&&html.includes("0 de 4 diagnósticos/mês")&&
  html.includes("0 cancelamentos registrados (meta: 0)"),"Metas de 90 dias incompletas ou sem zero inicial");
-assert(html.includes("estado real na área Agentes") && html.includes("destrave do lote 5"),
- "Caixa de status da fila Muse ausente");
+assert(html.includes("estado real na área Agentes") && html.includes("nunca zero decisões"),
+ "Caixa de status da fila sem zero falso ausente");
 
 // Persistência local por usuário e checklist de terça.
 assert(js.includes('proxiti-dashboard-v1-'),"Chave localStorage do Dashboard ausente");
@@ -72,3 +71,13 @@ assert(!/MUSE_QUEUE_SECRET\s*=/.test(js)&&!js.includes("MUSE_QUEUE_SECRET"),
 assert(js.includes("proxiti-overview-updated"),"Dashboard sem consumo do evento de chamados");
 assert(js.includes("PROXITI_OVERVIEW_SNAPSHOT"),"Dashboard sem leitura do resumo já carregado");
 console.log("Dashboard: navegação, KPIs, chamados, clientes, funil, Instagram, metas e checklist verificados.");
+
+assert(html.includes('id="dash-real-quotes"')&&html.includes("QUADRO A · BASE REAL"),
+ "Dashboard deve derivar da base real");
+assert(html.includes("Registro manual antigo (localStorage) — desatualizado"),
+ "Manual deve estar rotulado desatualizado");
+assert(html.includes('id="dash-manual-updated"'),"Manual deve exibir data da última edição");
+assert(js.includes("proxiti_commercial_summary")&&js.includes("client_profiles"),
+ "Quadro derivado deve ler comercial e clientes reais");
+assert(js.includes("nunca exibidas como zero"),"Falha no quadro derivado não pode virar zero");
+console.log("P0 dashboard: base real derivada, manual datado e falha sem zero verificados.");

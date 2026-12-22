@@ -27,9 +27,11 @@
   };
   const probe = promise => Promise.resolve(promise)
     .then(result => result.error
-      ? { data: null, state: model.classifyBackendError(result.error) }
-      : { data: result.data, state: "ok" })
-    .catch(() => ({ data: null, state: "error" }));
+      ? { data: null, state: model.classifyBackendError(result.error),
+          status: Number(result.error.status) || null,
+          code: String(result.error.code || "") }
+      : { data: result.data, state: "ok", status: null, code: "" })
+    .catch(() => ({ data: null, state: "error", status: null, code: "" }));
   const stamp = ms => ms === null || ms === undefined ? "" :
     new Date(ms).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
   const agentName = key =>
@@ -45,19 +47,25 @@
     host.replaceChildren();
     const note = el("agents-decisions-note");
     const items = [...(tableItems || []), ...derived];
-    if (tableState === "missing") {
-      note.textContent = "Itens derivados dos dados que já existem (rascunho no chamado, " +
-        "proposta em rascunho, pagamento declarado). A ação leva à tela de origem: " +
-        "nenhuma aprovação é registrada aqui enquanto o pacote SQL não for aplicado.";
-    } else if (tableState === "error") {
-      note.textContent = "Não foi possível ler a fila registrada agora; abaixo, só os itens derivados.";
-    } else {
-      note.textContent = "Aprovar registra sua aprovação e o histórico; nada é enviado " +
+    const registered = tableState === "ok" ? (tableItems || []).length : null;
+    if (tableState === "ok") {
+      note.textContent = "Fila registrada lida: " + registered +
+        " item(ns) aguardando decisão · " + derived.length + " derivado(s). " +
+        "Aprovar registra sua aprovação e o histórico; nada é enviado " +
         "automaticamente. O envio continua seu, item a item, na tela de origem.";
+    } else {
+      // P0: falha de leitura nunca vira "0 decisões".
+      note.textContent = "Fila registrada " + model.backendStateText(tableState) +
+        " Abaixo, só os " + derived.length + " item(ns) derivado(s) dos dados " +
+        "que já existem (rascunho no chamado, proposta em rascunho, pagamento " +
+        "declarado); a ação leva à tela de origem e nenhuma aprovação é " +
+        "registrada aqui enquanto a fila registrada não for lida.";
     }
     if (!items.length) {
-      host.append(make("p",
-        "Fila vazia: nenhum rascunho, proposta em rascunho ou pagamento declarado aguardando você.",
+      host.append(make("p", tableState === "ok"
+        ? "Fila vazia (verificado nesta leitura): nenhum rascunho, proposta em rascunho ou pagamento declarado aguardando você."
+        : "Nenhum item derivado agora — mas a fila registrada está " +
+          model.backendStateText(tableState) + " Não conclua que há zero decisões.",
         "agents-empty"));
       return;
     }
@@ -161,7 +169,9 @@
       head.append(make("strong", item.title),
         make("span", item.stateLabel, "agents-chip agents-state-" + item.state));
       card.append(head, make("p", item.headline, "agents-pending"),
-        make("p", agentName(item.agentKey) + " · rotina derivada dos registros, refeita a cada leitura",
+        make("p", agentName(item.agentKey) +
+          " · última leitura: " + stamp(item.readAt) +
+          " · roda ao abrir/atualizar a sala; não executa sozinha em segundo plano",
           "agents-last"));
       if (item.lines.length) {
         const list = make("ul", "", "agents-routine-lines");
@@ -225,14 +235,15 @@
         ? (paused
           ? "Nenhuma rotina que consulta o controle pode agir até você retomar."
           : "Pausar bloqueia toda rotina que consulta o controle, sem apagar fila nem histórico.")
-        : "Aguardando pacote SQL: sem a tabela agent_settings, nenhum interruptor é exibido como funcional.",
+        : "Controle " + model.backendStateText(settingsState) +
+          " Nenhum interruptor é exibido como funcional sem leitura confirmada.",
         "agents-does"));
     const button = make("button",
       paused ? "Retomar agentes" : "Pausar todos os agentes",
       paused ? "primary" : "secondary");
     button.type = "button";
     button.disabled = !available;
-    if (!available) button.title = "Aguardando pacote SQL";
+    if (!available) button.title = "Controle não verificado nesta leitura";
     button.addEventListener("click", () => void setEnabled("__all__", paused));
     top.append(label, button);
     host.append(top);
@@ -271,7 +282,7 @@
     input.setAttribute("aria-label", "Permitir rotinas do agente " + item.name);
     input.addEventListener("change", () => void setEnabled(item.key, input.checked));
     const text = make("span", !settings
-      ? "Liga/desliga aguardando pacote SQL"
+      ? "Liga/desliga não verificado nesta leitura"
       : !known ? "Sem linha de controle para este agente"
       : known.enabled ? "Permitido trabalhar" : "Desligado por você");
     wrap.append(input, text);
@@ -282,14 +293,11 @@
   function renderHistory(activity, activityState) {
     const host = el("agents-history");
     host.replaceChildren();
-    if (activityState === "missing") {
+    if (activityState !== "ok" || !activity) {
       host.append(make("p",
-        "O histórico começa quando o pacote SQL for aplicado. " +
-        "Nenhuma atividade é inventada antes disso.", "agents-empty"));
-      return;
-    }
-    if (activityState === "error" || !activity) {
-      host.append(make("p", "Não foi possível ler o histórico agora.", "agents-empty"));
+        "Histórico " + model.backendStateText(activityState) +
+        " Nenhuma atividade é inventada nem afirmada como zero antes da leitura.",
+        "agents-empty"));
       return;
     }
     if (!activity.length) {
@@ -303,7 +311,8 @@
       const row = make("li", "", "agents-history-row");
       row.append(make("span", stamp(entry.at), "agents-last"),
         make("span", agentName(entry.agentKey), "agents-history-agent"),
-        make("span", entry.summary, "agents-history-summary"));
+        make("span", (entry.actionLabel && entry.actionLabel !== entry.summary
+          ? entry.actionLabel + " — " : "") + entry.summary, "agents-history-summary"));
       list.append(row);
     }
     host.append(list);
@@ -339,6 +348,15 @@
         "agents-chip agents-state-" + department.state);
       head.append(titles, chip);
       card.append(head, make("p", department.countsText, "agents-counts"));
+      if (department.unlock?.length) {
+        const box = make("div", "", "agents-unlock");
+        box.append(make("strong", "Aguardando desbloqueio — o que destrava, e de quem é:"));
+        const list = make("ul", "", "agents-unlock-list");
+        for (const entry of department.unlock)
+          list.append(make("li", entry.item + " · Dono: " + entry.owner + "."));
+        box.append(list);
+        card.append(box);
+      }
       const list = make("div", "", "agents-list");
       for (const item of department.agents) {
         const row = make("article", "", "agents-agent");
@@ -365,7 +383,7 @@
   });
 
   function renderIdle(statusText) {
-    render(model.derive({ now: Date.now() }), statusText, idleExtra("missing"));
+    render(model.derive({ now: Date.now() }), statusText, idleExtra("idle"));
   }
 
   async function load() {
@@ -430,13 +448,23 @@
       if (!valid()) return;
       const marker = rows => Array.isArray(rows)
         ? { count: rows.length, latestAt: rows[0]?.created_at || null } : null;
+      const reason = value => value.state === "unauthorized"
+        ? "não verificado — leitura recusada" + (value.status ? " (" + value.status + ")" : "")
+        : value.state === "missing"
+          ? "não verificado — fonte/tabela ausente (pacote SQL não aplicado)"
+          : "não verificado — falha de leitura";
       const failed = [
         ["chamados", tickets], ["propostas", quotes], ["resumo comercial", summary],
         ["agenda", appointments], ["relatórios", reports], ["etapas", tasks],
         ["pagamentos declarados", declaredRows], ["evidências", evidenceRows],
         ["itens de proposta", quoteItems], ["pagamentos registrados", payments],
-        ["blocos do site", siteContent]
-      ].filter(([, value]) => value.data === null).map(([name]) => name);
+        ["blocos do site", siteContent],
+        ["fila registrada de decisões", decisionsProbe],
+        ["controle dos agentes", settingsProbe],
+        ["histórico dos agentes", activityProbe],
+        ["prova de auto-resposta", autoReplyProbe]
+      ].filter(([, value]) => value.data === null)
+        .map(([name, value]) => name + " (" + reason(value) + ")");
       const routineInput = {
         now: Date.now(), tickets: tickets.data, quotes: quotes.data,
         summary: summary.data, appointments: appointments.data,
@@ -446,8 +474,8 @@
         declaredRows: declaredRows.data, evidenceRows: evidenceRows.data
       };
       const now = Date.now();
-      const backendMissing = [settingsProbe, decisionsProbe, activityProbe]
-        .some(item => item.state === "missing");
+      const backendState = [decisionsProbe, settingsProbe, activityProbe]
+        .find(item => item.state !== "ok")?.state || "ok";
       render(model.derive({
         ...routineInput, now,
         declaredPayments: marker(declaredRows.data), evidence: marker(evidenceRows.data),
@@ -457,12 +485,12 @@
       }), "Leitura às " +
         new Date(now).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) +
         " · até 100 chamados e 100 propostas acessíveis." +
-        (backendMissing
-          ? " Backend de agentes ainda não aplicado: fila derivada, histórico por começar e controles desabilitados."
+        (backendState !== "ok"
+          ? " Backend de agentes " + model.backendStateText(backendState)
           : "") +
         (failed.length
-          ? " Fontes indisponíveis nesta leitura (marcadas como não verificadas): " +
-            failed.join(", ") + "."
+          ? " Fontes não verificadas nesta leitura (nunca exibidas como zero): " +
+            failed.join("; ") + "."
           : ""), {
         derived: model.deriveDecisions({
           now, tickets: tickets.data, quotes: quotes.data, declaredRows: declaredRows.data

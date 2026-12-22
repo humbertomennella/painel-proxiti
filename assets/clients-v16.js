@@ -106,6 +106,10 @@ async function load(){
  const s=session();if(!admin()){el("clients-v16-admin").hidden=true;el("clients-list").hidden=false;return;}
  const client=s.client,uid=s.user.id,epoch=++state.epoch;state.client=client;state.uid=uid;state.loading=true;
  el("clients-v16-admin").hidden=false;el("clients-list").hidden=true;message("Consultando cadastro consolidado…");
+ el("clients-v16-count").textContent="carregando…";
+ el("clients-v16-search-status").textContent="Consultando clientes…";
+ if(!state.clients.length)el("clients-v16-list").replaceChildren(
+  make("p","Carregando clientes… nenhum número é afirmado até a leitura terminar.","clients-v16-empty"));
  try{
   const [clients,tickets,audit]=await Promise.all([
    read(await client.from("client_profiles").select("id,display_name,customer_type,organization,email,phone,preferred_channel,city,internal_notes,status,created_at,updated_at").order("display_name").limit(1000)),
@@ -117,7 +121,10 @@ async function load(){
   renderRegistry();renderLinkChoices();message("Cadastro atualizado. Vincule chamados somente após confirmar a identidade do cliente.");
   if(state.selected&&state.clients.some(c=>c.id===state.selected))void openDetail(state.selected);
  }catch(error){
-  if(valid(client,uid,epoch)){message("Cadastro de clientes indisponível: "+error.message,true);el("clients-v16-list").replaceChildren(make("p","Não foi possível carregar o cadastro administrativo.","clients-v16-empty"));}
+  if(valid(client,uid,epoch)){message("Cadastro de clientes não verificado — falha de leitura: "+error.message,true);
+   el("clients-v16-count").textContent="não verificado";
+   el("clients-v16-search-status").textContent="Não verificado — nenhum zero é afirmado.";
+   el("clients-v16-list").replaceChildren(make("p","Não foi possível carregar o cadastro administrativo. Nenhum zero é afirmado; use Atualizar cadastro.","clients-v16-empty"));}
  }finally{if(valid(client,uid,epoch))state.loading=false;}
 }
 async function save(event){

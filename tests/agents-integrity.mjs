@@ -13,9 +13,9 @@ const sql = get("supabase/agents_control_v1.sql");
 // Sintaxe, carregamento e CSS equilibrado com layout móvel.
 new Script(modelJs, { filename: "assets/agents-model.js" });
 new Script(js, { filename: "assets/agents.js" });
-assert(html.includes('src="./assets/agents-model.js?v=20261222-5"'), "Modelo de agentes não carregado");
-assert(html.includes('src="./assets/agents.js?v=20261222-5"'), "Sala de agentes não carregada");
-assert(html.includes('href="./assets/agents.css?v=20261222-5"'), "Estilos de agentes não carregados");
+assert(html.includes('src="./assets/agents-model.js?v=20261222-6"'), "Modelo de agentes não carregado");
+assert(html.includes('src="./assets/agents.js?v=20261222-6"'), "Sala de agentes não carregada");
+assert(html.includes('href="./assets/agents.css?v=20261222-6"'), "Estilos de agentes não carregados");
 for (const path of ["assets/agents-model.js", "assets/agents.js", "assets/agents.css"])
   assert(existsSync(new URL("../" + path, import.meta.url)), path + " ausente");
 assert.equal((css.match(/{/g) || []).length, (css.match(/}/g) || []).length, "CSS de agentes desbalanceado");
@@ -48,9 +48,10 @@ assert(view.includes("Nada externo é enviado sem a sua aprovação em cada item
   "Sala deve declarar aprovação item a item");
 assert(js.includes("input.disabled = !settings || !known"),
   "Interruptor sem tabela deve nascer desabilitado, nunca fingir pausa");
-assert(js.includes("Aguardando pacote SQL"), "Motivo do controle desabilitado ausente");
-assert(js.includes("histórico começa quando o pacote SQL for aplicado"),
-  "Histórico sem tabela deve declarar que ainda não começou");
+assert(js.includes("backendStateText"), "Motivo do controle/fila/histórico deve vir do estado honesto");
+assert(modelJs.includes("pacote SQL de agentes ainda não aplicado"),
+  "Histórico/fila sem tabela deve declarar pacote não aplicado");
+assert(modelJs.includes("401/403"), "401 deve ter estado e instrução próprios");
 assert(js.includes('rpc("proxiti_agent_decide"') && js.includes('rpc("proxiti_agent_set_enabled"'),
   "Decidir e controlar devem gravar via RPC");
 assert(!/from\("agent_(settings|decisions|activity)"\)\s*\.(insert|update|delete|upsert)/.test(js),
@@ -166,7 +167,7 @@ assert(!JSON.stringify(busy).includes("Cliente Secreto"), "Sala vazou assunto/no
 assert(!JSON.stringify(busy).includes("rascunho\""), "Sala vazou texto de rascunho");
 
 // ---- Lote 3: fila derivada, guardião, normalizadores e SQL ----
-const { deriveDecisions, honestyFlags, classifyBackendError,
+const { deriveDecisions, honestyFlags, classifyBackendError, backendStateText, isTestTicket, describeActivity,
   normalizeSettings, normalizeDecisions, normalizeActivity, catalog } =
   sandbox.module.exports;
 const queue = deriveDecisions({
@@ -196,7 +197,10 @@ assert.equal(honestyFlags("Triagem assíncrona, Raio-X de R$ 149. Ninguém entra
   "Guardião não pode barrar texto honesto da oferta vigente");
 assert(honestyFlags("Nossa equipe faz monitoramento 24h.").length >= 2);
 assert.equal(classifyBackendError({ code: "PGRST205", message: "Could not find the table" }), "missing");
-assert.equal(classifyBackendError({ code: "42501", message: "permission denied" }), "error");
+assert.equal(classifyBackendError({ code: "42501", message: "permission denied" }), "unauthorized",
+  "401/403/42501 é pacote parcial/sem grant, não tabela ausente nem zero");
+assert.equal(classifyBackendError({ status: 401, message: "Unauthorized" }), "unauthorized");
+assert.equal(classifyBackendError({ status: 404, code: "PGRST205" }), "missing");
 assert.equal(normalizeSettings(null), null);
 assert.equal(normalizeSettings([{ agent_key: "__all__", enabled: false },
   { agent_key: "triador", enabled: true }]).globalPaused, true);
@@ -381,6 +385,48 @@ assert.equal(routineAgents["guardiao-site"].state, "working");
 assert.equal(routineAgents["vigia-parado"].state, "working");
 assert.equal(routineAgents["guardiao-honestidade"].state, "working");
 assert.match(routineAgents["controlador-recebiveis"].pending, /1 proposta aceita/);
+// ---- P0 correção 22/12: erro nunca vira zero, testes fora, heartbeat,
+// destrave Marketing/Financeiro e histórico descritivo ----
+assert.match(backendStateText("unauthorized"), /não verificado.*401\/403/);
+assert.match(backendStateText("missing"), /não verificado.*pacote SQL/);
+assert.match(backendStateText("idle"), /leitura ainda não realizada/);
+assert(js.includes("Não conclua que há zero decisões"), "Fila com falha não pode afirmar zero");
+assert(js.includes('idleExtra("idle")'), "Sala antes da leitura não pode afirmar pacote ausente");
+assert(isTestTicket({ subject: "TESTE — IGNORAR" }) && !isTestTicket({ subject: "Backup da loja" }));
+const p0 = derive({ now, tickets: [
+  { id: "x1", reference: 13, subject: "TESTE — IGNORAR", status: "new",
+    created_at: "2026-12-22T08:00:00-03:00", updated_at: "2026-12-22T08:00:00-03:00",
+    muse_escalate: true, muse_triaged_at: null, muse_draft: "rascunho de teste" }],
+  quotes: [], summary: { accepted_cents: 0, received_cents: 0 },
+  appointments: [], reports: [], tasks: [],
+  declaredPayments: { count: 0, latestAt: null }, evidence: { count: 0, latestAt: null } });
+const p0ByKey = Object.fromEntries(p0.departments.flatMap(d => d.agents).map(a => [a.key, a]));
+assert.equal(p0ByKey.triador.state, "ready", "Teste não pode acender demanda real");
+assert.match(p0ByKey.faxina.pending, /1 chamado marcado como teste/);
+const p0Dept = Object.fromEntries(p0.departments.map(d => [d.key, d]));
+assert(p0Dept.marketing.unlock.some(u => /provedor de e-mail/i.test(u.item) && /Humberto/.test(u.owner)));
+assert(p0Dept.marketing.unlock.some(u => /ticket-evidence/.test(u.item) && /GPT/.test(u.owner)));
+assert(p0Dept.marketing.unlock.some(u => /@proxi_ti/.test(u.item)));
+assert(p0Dept.financeiro.unlock.some(u => /vencimento\/recorrência/.test(u.item)));
+assert(p0Dept.financeiro.unlock.some(u => /Pix/.test(u.item) && /Humberto/.test(u.owner)));
+assert(p0Dept.financeiro.unlock.some(u => /CNPJ/.test(u.item)));
+assert(js.includes("Aguardando desbloqueio"), "Checklist de destrave deve ser visível");
+for (const routine of deriveRoutines({ now, tickets: [], quotes: [] })) {
+  assert.equal(routine.readAt, now, "Rotina sem heartbeat da leitura: " + routine.key);
+  assert.equal(routine.runsOnOpen, true, "Rotina deve declarar que roda ao abrir: " + routine.key);
+}
+assert(js.includes("não executa sozinha em segundo plano"), "Heartbeat honesto ausente na tela");
+assert.equal(describeActivity("decision_approve", "Ação registrada"),
+  "Decisão aprovada pelo Humberto (nada enviado)");
+assert.equal(describeActivity("decision_queued", "Item aguardando decisão: X"),
+  "Item aguardando decisão: X", "Resumo específico deve ser mantido");
+const refinement = get("assets/central-refinement.css");
+assert(refinement.includes("@media(min-width:768px) and (max-width:1199px)"),
+  "Breakpoint 768–1199 (cobre 1021px) ausente");
+assert(refinement.includes(".panel:not(.sidebar-collapsed){grid-template-columns:240px"),
+  "Sidebar expandida deve empurrar o conteúdo, não cobrir");
+assert(css.includes("@media(max-width:1024px)"), "Sala sem ajuste em largura média");
+console.log("P0: 401/missing/idle sem zero falso, testes fora das contagens, heartbeat, destrave com dono e responsivo 1021/768/390 por CSS verificados.");
 console.log("Agentes lote 4: 12 rotinas derivadas com lista acionável, checklist e rascunho estruturado; prazo de triagem, recebível por proposta, honestidade e site conferidos sem criar dado em produção.");
 
 console.log("Agentes lote 3: fila derivada e registrada, guardião, controle real desabilitado sem SQL, histórico honesto e migração admin-only verificados.");

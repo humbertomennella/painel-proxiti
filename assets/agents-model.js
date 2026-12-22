@@ -20,6 +20,10 @@
   const stamp = ms => ms === null ? "sem registro ainda" :
     new Date(ms).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
   const plural = (count, one, many) => count + " " + (count === 1 ? one : many);
+  // P0: chamado de teste nunca entra em contagem/fila real; só a faxina o
+  // lista. Ocultar é filtro de exibição, nunca exclusão de dado.
+  const isTestTicket = t => /\bteste\b/i.test(String(t?.subject || "")) ||
+    /teste\s*[—-]\s*ignorar/i.test(String(t?.customer_name || ""));
   // Lote 4: prazo da triagem gratuita = 2 dias úteis (seg–sex; feriado não
   // é conhecido aqui e isso é declarado na saída, nunca fingido).
   const endOfDay = ms => { const d = new Date(ms); d.setHours(23, 59, 59, 999); return d.getTime(); };
@@ -60,7 +64,7 @@
       ? input.autoReplies : null;
     const lastAutoReply = autoReplies ? time(autoReplies.latestAt) : null;
 
-    const open = tickets ? tickets.filter(t => OPEN.includes(t.status)) : [];
+    const open = tickets ? tickets.filter(t => OPEN.includes(t.status) && !isTestTicket(t)) : [];
     const triageQueue = open.filter(t =>
       ["new", "triage"].includes(t.status) && (!t.muse_triaged_at || t.muse_escalate));
     const escalated = open.filter(t => t.muse_escalate);
@@ -76,8 +80,7 @@
       const at = touched(t);
       return at === null ? max : Math.max(max, Math.floor((now - at) / 86400000));
     }, 0);
-    const testTickets = tickets
-      ? tickets.filter(t => /\bteste\b/i.test(String(t.subject || ""))).length : 0;
+    const testTickets = tickets ? tickets.filter(isTestTicket).length : 0;
 
     const today = new Date(now).toISOString().slice(0, 10);
     const in3Days = new Date(now + 3 * 86400000).toISOString().slice(0, 10);
@@ -472,6 +475,22 @@
       }
     ];
 
+    // P0: checklist visível do que destrava Marketing e Financeiro, com dono.
+    const UNLOCK = {
+      marketing: [
+        { item: "Provedor de e-mail configurado (notificação/confirmação/magic link)", owner: "Humberto aprova o provedor; GPT configura secrets/triggers" },
+        { item: "Bucket privado ticket-evidence + RLS (evidência do cliente no chamado)", owner: "GPT aplica o pacote SQL" },
+        { item: "@proxi_ti verificado: abrir perfil e converter para profissional no app", owner: "Humberto, no aplicativo" },
+        { item: "Analytics agregado do site (RPC proxiti_pageview)", owner: "GPT aplica o pacote SQL" }
+      ],
+      financeiro: [
+        { item: "Recebível com vencimento/recorrência (mensalidade R$ 249 e 2ª metade do Raio-X)", owner: "Muse constrói; GPT aplica o SQL aditivo" },
+        { item: "Chave Pix no portal ou só no WhatsApp + nome do recebedor", owner: "Humberto decide" },
+        { item: "CNPJ/nota resolvidos antes da primeira venda", owner: "Humberto" },
+        { item: "Provedor de e-mail para cobrança/lembrete fora da dashboard", owner: "Humberto aprova o provedor; GPT configura" }
+      ]
+    };
+    for (const department of departments) department.unlock = UNLOCK[department.key] || null;
     for (const department of departments) {
       const counts = {};
       for (const item of department.agents) counts[item.state] = (counts[item.state] || 0) + 1;
@@ -556,7 +575,7 @@
     const declaredRows = Array.isArray(input.declaredRows) ? input.declaredRows : null;
     const evidenceRows = Array.isArray(input.evidenceRows) ? input.evidenceRows : null;
 
-    const open = tickets ? tickets.filter(t => OPEN.includes(t.status)) : [];
+    const open = tickets ? tickets.filter(t => OPEN.includes(t.status) && !isTestTicket(t)) : [];
     const touched = t => time(t.updated_at) ?? time(t.created_at);
     const ref = t => "chamado #" + (t.reference ?? "?");
     const qref = q => "proposta #" + (q.reference ?? "?");
@@ -564,6 +583,9 @@
     const in3Days = new Date(now + 3 * 86400000).toISOString().slice(0, 10);
     const routine = (key, agentKey, title, state, headline, lines, extra = {}) => ({
       key, agentKey, title, state, stateLabel: LABELS[state], headline,
+      // P0: heartbeat honesto = a própria leitura. Rotina derivada não
+      // executa sozinha em segundo plano; roda ao abrir/atualizar a sala.
+      readAt: now, runsOnOpen: true,
       lines: lines || [], checklist: extra.checklist || null,
       draft: extra.draft || null, draftLabel: extra.draftLabel || null,
       note: extra.note || ""
@@ -864,8 +886,8 @@
     } else {
       const checklist = [];
       if (tickets) checklist.push({ label: "Chamados marcados como teste",
-        ok: !tickets.some(t => /\bteste\b/i.test(String(t.subject || ""))),
-        detail: plural(tickets.filter(t => /\bteste\b/i.test(String(t.subject || ""))).length,
+        ok: !tickets.some(isTestTicket),
+        detail: plural(tickets.filter(isTestTicket).length,
           "chamado de teste", "chamados de teste") + " — exclusão é sua, item a item" });
       if (quotes) {
         checklist.push({ label: "Propostas emitidas vencidas sem resposta",
@@ -1044,7 +1066,7 @@
     const ageDays = ms => ms === null ? null : Math.max(0, Math.floor((now - ms) / 86400000));
     if (tickets) {
       for (const ticket of tickets) {
-        if (!OPEN.includes(ticket.status)) continue;
+        if (!OPEN.includes(ticket.status) || isTestTicket(ticket)) continue;
         const draft = String(ticket.muse_draft || "").trim();
         if (!draft) continue;
         const urgent = !!ticket.muse_escalate ||
@@ -1086,7 +1108,7 @@
     // Lote 4: urgências das rotinas também entram na fila derivada.
     if (tickets) {
       for (const ticket of tickets) {
-        if (!["new", "triage"].includes(ticket.status)) continue;
+        if (!["new", "triage"].includes(ticket.status) || isTestTicket(ticket)) continue;
         const deadline = businessDeadline(time(ticket.created_at), 2);
         if (deadline === null || deadline > now + 86400000) continue;
         items.push({
@@ -1135,15 +1157,39 @@
     return items;
   }
 
-  // Erro do PostgREST: tabela/RPC ausente = pacote SQL ainda não aplicado.
+  // Erro do PostgREST, sem converter falha em zero:
+  // - tabela/RPC ausente (404/PGRST205) = pacote SQL ainda não aplicado;
+  // - 401/403/42501 "permission denied" = tabela existe sem grant/RLS
+  //   utilizável (pacote aplicado parcialmente) ou sessão sem permissão.
+  //   Tabela ausente NÃO retorna 401 no PostgREST; por isso os dois casos
+  //   têm estado e instrução diferentes na tela.
   function classifyBackendError(error) {
     if (!error) return "ok";
     const code = String(error.code || "");
+    const status = Number(error.status) || 0;
     const message = String(error.message || "");
-    if (["PGRST205", "PGRST202", "42P01", "42883"].includes(code) ||
+    if (["PGRST205", "PGRST202", "42P01", "42883"].includes(code) || status === 404 ||
         /could not find the (table|function)|does not exist|schema cache/i.test(message))
       return "missing";
+    if (status === 401 || status === 403 || code === "42501" ||
+        /permission denied|jwt|unauthorized|forbidden/i.test(message))
+      return "unauthorized";
     return "error";
+  }
+  // Texto honesto por estado do backend de agentes (fila/histórico/controle).
+  function backendStateText(state) {
+    return {
+      missing: "não verificado — pacote SQL de agentes ainda não aplicado " +
+        "(tabela agent_* ausente). Instrução: aplicar supabase/agents_control_v1.sql " +
+        "via GPT; até lá, só itens derivados são exibidos e nenhum zero é afirmado.",
+      unauthorized: "não verificado — leitura recusada (401/403: tabela sem " +
+        "grant/RLS utilizável ou sessão sem permissão; pacote SQL provavelmente " +
+        "aplicado parcialmente). Instrução: reaplicar o passo de RLS/grants do " +
+        "pacote via GPT e conferir proxiti_is_admin(); nenhum zero é afirmado.",
+      error: "não verificado — falha ao ler o backend de agentes nesta leitura; " +
+        "atualize a leitura. Nenhum zero é afirmado.",
+      idle: "não verificado — leitura ainda não realizada nesta abertura da sala."
+    }[state] || "";
   }
 
   function normalizeSettings(rows) {
@@ -1179,11 +1225,34 @@
     }).sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
   }
 
+  const ACTION_LABELS = {
+    decision_queued: "Item entrou na fila de decisões",
+    decision_approve: "Decisão aprovada pelo Humberto (nada enviado)",
+    decision_edit: "Decisão editada e aprovada pelo Humberto (nada enviado)",
+    decision_discard: "Item descartado pelo Humberto",
+    decision_blocked: "Item bloqueado por pausa/desligamento",
+    global_pause: "Pausa geral ligada pelo Humberto",
+    global_resume: "Pausa geral retirada pelo Humberto",
+    agent_enabled: "Agente permitido trabalhar",
+    agent_disabled: "Agente desligado pelo Humberto",
+    triage_recorded: "Triagem registrada em chamado",
+    draft_recorded: "Rascunho registrado em chamado",
+    auto_reply_sent: "Auto-resposta de simples enviada"
+  };
+  // Histórico útil: resumo genérico ("Ação registrada") é substituído pela
+  // descrição derivável da ação; resumo específico é mantido como gravado.
+  function describeActivity(action, summary) {
+    const text = String(summary || "").trim();
+    const label = ACTION_LABELS[action] || "";
+    if (text && !/^a[çc][ãa]o registrada\.?$/i.test(text)) return text;
+    return label || text || "Registro sem descrição derivável";
+  }
   function normalizeActivity(rows) {
     if (!Array.isArray(rows)) return null;
-    return rows.filter(row => row && row.summary).map(row => ({
+    return rows.filter(row => row && (row.summary || row.action)).map(row => ({
       id: row.id, agentKey: row.agent_key, action: String(row.action || ""),
-      summary: String(row.summary), at: time(row.created_at)
+      actionLabel: ACTION_LABELS[row.action] || "",
+      summary: describeActivity(row.action, row.summary), at: time(row.created_at)
     })).sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
   }
 
@@ -1197,7 +1266,8 @@
 
   const api = Object.freeze({
     derive, deriveRoutines, businessDeadline, LABELS, KIND_LABELS, honestyFlags,
-    deriveDecisions, classifyBackendError, normalizeSettings, normalizeDecisions,
+    deriveDecisions, classifyBackendError, backendStateText, isTestTicket,
+    describeActivity, normalizeSettings, normalizeDecisions,
     normalizeActivity, catalog
   });
   if (typeof window !== "undefined") window.PROXITI_AGENTS_MODEL = api;

@@ -107,3 +107,18 @@ html[data-theme="dark"] .agents-check-unknown .agents-check-mark{color:#ffcf7d;b
  .agents-check{flex-direction:column;gap:4px}
  .agents-check-mark{min-width:0}
 }
+/* P0: checklist de destrave (Marketing/Financeiro) e larguras estreitas. */
+.agents-unlock{margin:12px 0 0;padding:12px 14px;border:1px dashed var(--px-line-strong,#b9c3d0);border-radius:var(--px-radius,14px);background:var(--px-surface,#fff)}
+.agents-unlock strong{font-size:13px;color:var(--px-ink,#0b1220)}
+.agents-unlock-list{margin:8px 0 0;padding-left:18px;display:grid;gap:6px;font-size:13px;line-height:1.5;color:var(--px-text,#243044)}
+#ops-agents{min-width:0}
+#ops-agents :is(.agents-summary-card,.agents-department,.agents-decision,.agents-routine,.agents-agent){min-width:0;overflow-wrap:anywhere}
+@media(max-width:1024px){
+ .agents-departments{grid-template-columns:1fr}
+ .agents-history-row{grid-template-columns:110px minmax(0,1fr)}
+ .agents-history-summary{grid-column:1/-1}
+}
+@media(max-width:680px){
+ .agents-history-row{grid-template-columns:1fr}
+ .agents-unlock{padding:10px 12px}
+}

@@ -11,6 +11,7 @@ const emptyState=()=>({clients:[],funnel:{leads:0,diagnostics:0,proposals:0,clos
   checklist:{queue:false,funnel:false,post:false,ai:false,goals:false}});
 let state=emptyState();
 let ticketsLoaded=false;
+let realEpoch=0;
 function load(){
   try{
     const raw=localStorage.getItem(storageKey());
@@ -25,7 +26,62 @@ function load(){
   }catch{}
 }
 function save(){
+  state.updatedAt=new Date().toISOString();
   try{localStorage.setItem(storageKey(),JSON.stringify(state));}catch{}
+  renderManualDate();
+}
+function renderManualDate(){
+  const node=el("dash-manual-updated");if(!node)return;
+  node.textContent=state.updatedAt?
+    "Última edição manual: "+new Date(state.updatedAt).toLocaleString("pt-BR",
+      {dateStyle:"short",timeStyle:"short"})+" (neste navegador).":
+    "Última edição manual: sem registro de data (anterior a esta correção).";
+}
+// P0: quadro derivado da mesma base real (Comercial/Clientes). Admin-only
+// como as telas de origem; falha vira "não verificado", nunca R$ 0.
+async function loadReal(){
+  const session=window.PROXITI_ACTIVE_SESSION;
+  const status=el("dash-real-status");if(!status)return;
+  const set=(id,value)=>{el(id).textContent=value;};
+  if(!session?.client||session.profile?.role!=="administrator"||session.profile?.status!=="active"){
+    for(const id of ["dash-real-quotes","dash-real-accepted","dash-real-received",
+      "dash-real-balance","dash-real-clients"])set(id,"—");
+    status.textContent="Não verificado nesta conta: comercial e cadastro de clientes são administrativos.";
+    return;
+  }
+  const epoch=++realEpoch,client=session.client;
+  status.textContent="Consultando comercial e clientes…";
+  const probe=promise=>Promise.resolve(promise)
+    .then(r=>r.error?{data:null,count:null,error:r.error}
+      :{data:r.data,count:r.count??null,error:null})
+    .catch(error=>({data:null,count:null,error}));
+  const [summary,clients]=await Promise.all([
+    probe(client.rpc("proxiti_commercial_summary")),
+    probe(client.from("client_profiles").select("id",{count:"exact",head:true}))
+  ]);
+  if(epoch!==realEpoch)return;
+  const failed=[];
+  if(summary.data){
+    const accepted=Number(summary.data.accepted_cents)||0;
+    const received=Number(summary.data.received_cents)||0;
+    set("dash-real-quotes",String(summary.data.quotes??"—"));
+    set("dash-real-accepted",money(accepted/100));
+    set("dash-real-received",money(received/100));
+    set("dash-real-balance",money(Math.max(accepted-received,0)/100));
+  }else{
+    for(const id of ["dash-real-quotes","dash-real-accepted","dash-real-received","dash-real-balance"])set(id,"—");
+    failed.push("resumo comercial não verificado — "+
+      (Number(summary.error?.status)===401||summary.error?.code==="42501"?
+        "leitura recusada (401/403)":"falha de leitura"));
+  }
+  if(clients.error||clients.count===null){
+    set("dash-real-clients","—");
+    failed.push("clientes não verificados — falha de leitura");
+  }else set("dash-real-clients",String(clients.count));
+  status.textContent=failed.length?
+    "Fontes não verificadas (nunca exibidas como zero): "+failed.join("; ")+".":
+    "Derivado da base real às "+new Date().toLocaleTimeString("pt-BR",
+      {hour:"2-digit",minute:"2-digit"})+".";
 }
 function num(value,fallback){
   const parsed=Number(value);
@@ -50,7 +106,8 @@ function renderKpis(){
   el("dash-ops-response").textContent="—";
 }
 function renderTickets(detail){
-  if(!detail)return;
+  if(!detail){el("dashboard-status").textContent=
+    "Chamados não verificados nesta leitura; nenhum zero é afirmado.";return;}
   ticketsLoaded=true;
   el("dash-tickets-new").textContent=String(num(detail.open,0));
   el("dash-tickets-progress").textContent=String(num(detail.progress,0));
@@ -121,7 +178,7 @@ function renderChecklist(){
   for(const key of CHECKS)el("dash-check-"+key).checked=!!state.checklist[key];
 }
 function renderAll(){
-  renderKpis();renderClients();renderFunnel();renderInstagram();renderGoals();renderChecklist();
+  renderKpis();renderClients();renderFunnel();renderInstagram();renderGoals();renderChecklist();renderManualDate();
   if(!ticketsLoaded)el("dashboard-status").textContent="Consultando chamados…";
 }
 function bind(){
@@ -165,15 +222,15 @@ function bind(){
   }
   document.addEventListener("proxiti-overview-updated",event=>renderTickets(event.detail));
   document.addEventListener("proxiti-view-changed",event=>{
-    if(event.detail?.view==="dashboard")renderAll();
+    if(event.detail?.view==="dashboard"){renderAll();void loadReal();}
   });
   document.addEventListener("proxiti-session-ready",()=>{
-    load();renderAll();
+    load();renderAll();void loadReal();
     const snapshot=window.PROXITI_OVERVIEW_SNAPSHOT;
     if(snapshot?.detail)renderTickets(snapshot.detail);
   });
   document.addEventListener("proxiti-session-ended",()=>{
-    state=emptyState();ticketsLoaded=false;renderAll();
+    state=emptyState();ticketsLoaded=false;realEpoch++;renderAll();void loadReal();
   });
 }
 load();
