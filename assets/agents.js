@@ -16,6 +16,35 @@
   let loading = false;
   let acting = false;
   let selectedSector = "atendimento";
+  let lastRender = null;
+  // Tomada manual local: vale nesta dashboard/navegador enquanto o
+  // controle registrado no servidor estiver aguardando desbloqueio.
+  // Nunca é apresentada como gravação no servidor.
+  const localControlKey = () => "proxiti-sector-manual-" + (session()?.user?.id || "guest");
+  const readLocalControl = () => {
+    try { return JSON.parse(localStorage.getItem(localControlKey()) || "{}"); }
+    catch { return {}; }
+  };
+  const writeLocalControl = value => {
+    try { localStorage.setItem(localControlKey(), JSON.stringify(value)); } catch {}
+  };
+  const manualRecord = () => ({
+    by: session()?.profile?.full_name || session()?.profile?.name ||
+      session()?.user?.email || "operador da Central",
+    at: new Date().toISOString()
+  });
+  const sectorOfAgent = key => model.catalog().find(item => item.key === key)?.department;
+  function manualPauseFor(agentKey, settings) {
+    const local = readLocalControl();
+    const sector = sectorOfAgent(agentKey);
+    if (local.sectors?.[sector]?.paused) return { scope: "setor", ...local.sectors[sector] };
+    if (local.agents?.[agentKey]?.paused) return { scope: "agente", ...local.agents[agentKey] };
+    const known = settings?.byKey?.[agentKey];
+    if (settings?.globalPaused) return { scope: "pausa geral", by: "controle registrado", at: null };
+    if (known && !known.enabled) return { scope: "agente", by: "controle registrado",
+      at: known.updatedAt, reason: known.reason };
+    return null;
+  }
 
   const session = () => window.PROXITI_ACTIVE_SESSION;
   const isAdmin = () => session()?.profile?.role === "administrator" &&
@@ -178,10 +207,17 @@
   // Saída útil sem persistir e sem enviar: lista acionável, checklist
   // preenchido e rascunho estruturado para copiar. Aprovar/enviar
   // continua item a item, na tela de origem.
-  function renderRoutines(routines) {
+  function renderRoutines(routines, settings) {
     const host = el("agents-routines");
     host.replaceChildren();
     for (const item of routines || []) {
+      const manual = manualPauseFor(item.agentKey, settings);
+      if (manual) item = { ...item, state: "offline", stateLabel: "Pausado manualmente",
+        headline: "Tomada manual ativa (" + manual.scope + "): nenhuma rotina deste agente age nesta dashboard. " +
+          "A operação manual continua nas telas do setor.",
+        lines: [], checklist: null, draft: null,
+        note: "Pausado por " + manual.by + (manual.at ? " em " + stamp(Date.parse(manual.at)) : "") +
+          ". Retome pelo interruptor do setor ou do agente." };
       const card = make("details", "", "agents-routine");
       if (item.state === "working") card.open = true;
       const head = make("summary", "", "agents-routine-head");
@@ -254,8 +290,8 @@
         ? (paused
           ? "Nenhuma rotina que consulta o controle pode agir até você retomar."
           : "Pausar bloqueia toda rotina que consulta o controle, sem apagar fila nem histórico.")
-        : "Controle " + model.backendStateText(settingsState) +
-          " Nenhum interruptor é exibido como funcional sem leitura confirmada.",
+        : "Controle registrado no servidor " + model.backendStateText(settingsState) +
+          " Os interruptores de setor/agente abaixo valem como tomada manual local nesta dashboard e neste navegador; não são gravação no servidor.",
         "agents-does"));
     const button = make("button",
       paused ? "Retomar agentes" : "Pausar todos os agentes",
@@ -269,7 +305,7 @@
     return available ? settings : null;
   }
 
-  async function setEnabled(agentKey, enabled) {
+  async function setEnabled(agentKey, enabled, quiet = false) {
     if (!isAdmin() || acting) return;
     acting = true;
     feedback(agentKey === "__all__"
@@ -281,8 +317,10 @@
         p_reason: enabled ? null : "Desligado pelo Humberto na sala de controle"
       });
       if (error) throw error;
-      feedback("Controle atualizado e registrado no histórico.");
-      await load();
+      if (!quiet) {
+        feedback("Controle atualizado e registrado no histórico.");
+        await load();
+      }
     } catch {
       feedback("Não foi possível atualizar o controle agora. O estado exibido continua sendo o último lido.");
       await load();
@@ -291,25 +329,87 @@
     }
   }
 
+  function rerender() {
+    if (lastRender) render(lastRender.result, lastRender.statusText, lastRender.extra);
+  }
+
+  async function setSectorEnabled(department, enabled, settings) {
+    if (!settings) {
+      const local = readLocalControl();
+      local.sectors = local.sectors || {};
+      if (enabled) delete local.sectors[department.key];
+      else local.sectors[department.key] = { paused: true, ...manualRecord() };
+      writeLocalControl(local);
+      feedback(enabled
+        ? "Setor " + department.title + " retomado nesta dashboard. Controle registrado no servidor continua aguardando desbloqueio."
+        : "Setor " + department.title + " pausado manualmente nesta dashboard/navegador. Nenhum agente do setor age aqui; operação manual continua. Não foi gravado no servidor.");
+      rerender();
+      return;
+    }
+    for (const item of department.agents) await setEnabled(item.key, enabled, true);
+    feedback("Controle do setor " + department.title + " atualizado no servidor e registrado no histórico.");
+    await load();
+  }
+
+  function sectorToggle(department, settings) {
+    const local = readLocalControl();
+    const localPaused = !!local.sectors?.[department.key]?.paused;
+    const serverPaused = settings && department.agents.every(item =>
+      settings.byKey[item.key] && !settings.byKey[item.key].enabled);
+    const paused = localPaused || serverPaused || settings?.globalPaused;
+    const wrap = make("label", "", "agents-toggle agents-sector-toggle");
+    const input = make("input");
+    input.type = "checkbox";
+    input.checked = !paused;
+    input.disabled = !!settings?.globalPaused;
+    input.setAttribute("aria-label", "Permitir agentes do setor " + department.title);
+    input.addEventListener("change", () => void setSectorEnabled(department, input.checked, settings));
+    const record = local.sectors?.[department.key];
+    wrap.append(input, make("span", settings?.globalPaused
+      ? "Setor pausado pela pausa geral registrada"
+      : paused
+        ? "Setor pausado manualmente" + (record ? " por " + record.by + " em " + stamp(Date.parse(record.at)) : " no controle registrado") +
+          " · tomada manual: nenhum agente do setor age; operação manual continua"
+        : "Agentes do setor permitidos" + (settings ? " pelo controle registrado" :
+          " · interruptor local nesta dashboard/navegador, sem gravação no servidor enquanto o controle registrado aguarda desbloqueio")));
+    return wrap;
+  }
+
   function agentToggle(item, settings) {
-    // Lote 6: interruptor nunca ativa agente bloqueado/offline; ele só
-    // permite/bloqueia rotina que já consulta o controle.
+    // Interruptor nunca ativa agente bloqueado/offline; só permite ou
+    // bloqueia rotina que consulta o controle. Sem servidor, a pausa é
+    // local e declarada como local.
     const wrap = make("label", "", "agents-toggle");
     const input = make("input");
     input.type = "checkbox";
     const known = settings && settings.byKey[item.key];
-    input.checked = known ? known.enabled : false;
-    input.disabled = !settings || !known;
+    const manual = manualPauseFor(item.key, settings);
+    const blocked = item.state === "blocked" || item.state === "offline";
+    input.checked = !manual && !blocked && (known ? known.enabled : true);
+    input.disabled = blocked || !!settings?.globalPaused ||
+      manual?.scope === "setor";
     input.setAttribute("aria-label", "Permitir rotinas do agente " + item.name);
-    input.addEventListener("change", () => void setEnabled(item.key, input.checked));
-    const text = make("span", !settings
-      ? "Liga/desliga não verificado nesta leitura"
-      : !known ? "Sem linha de controle para este agente"
-      : (known.enabled ? "Permitido trabalhar" : "Desligado por você") +
-        (known.reason ? " · " + known.reason : "") +
-        (known.updatedAt ? " · desde " + stamp(Date.parse(known.updatedAt)) : "") +
-        (item.state === "blocked" || item.state === "offline"
-          ? " · permitir aqui não ativa agente bloqueado/offline" : ""));
+    input.addEventListener("change", async () => {
+      if (settings && known) { await setEnabled(item.key, input.checked); return; }
+      const local = readLocalControl();
+      local.agents = local.agents || {};
+      if (input.checked) delete local.agents[item.key];
+      else local.agents[item.key] = { paused: true, ...manualRecord() };
+      writeLocalControl(local);
+      feedback(input.checked
+        ? "Agente " + item.name + " retomado nesta dashboard."
+        : "Agente " + item.name + " pausado manualmente nesta dashboard/navegador. Não foi gravado no servidor.");
+      rerender();
+    });
+    const text = make("span", blocked
+      ? "Agente bloqueado/offline: o interruptor não liga este agente"
+      : manual
+        ? "Pausado manualmente (" + manual.scope + ") por " + manual.by +
+          (manual.at ? " em " + stamp(Date.parse(manual.at)) : "") +
+          (manual.scope === "setor" ? " · retome pelo interruptor do setor" : "")
+        : known ? "Permitido trabalhar pelo controle registrado" +
+            (known.updatedAt ? " · desde " + stamp(Date.parse(known.updatedAt)) : "")
+        : "Permitido trabalhar · pausa local disponível nesta dashboard/navegador, sem gravação no servidor enquanto o controle registrado aguarda desbloqueio");
     wrap.append(input, text);
     return wrap;
   }
@@ -376,6 +476,7 @@
 
   // ---- Departamentos (lote 2) com interruptor real quando houver tabela ----
   function render(result, statusText, extra) {
+    lastRender = { result, statusText, extra };
     el("agents-status").textContent = statusText;
     const summary = el("agents-summary");
     summary.replaceChildren();
@@ -390,8 +491,8 @@
     }
     renderAlerts(extra.alerts);
     renderDecisions(extra.derived, extra.tableItems, extra.decisionsState, result.counts);
-    renderRoutines(extra.routines);
     const settings = renderControl(extra.settings, extra.settingsState);
+    renderRoutines(extra.routines, settings);
     renderHistory(extra.activity, extra.activityState);
     const countsLine = el("agents-counts-line");
     if (countsLine && result.counts) countsLine.textContent =
@@ -475,6 +576,7 @@
         }
         card.append(modules);
       }
+      card.append(sectorToggle(department, settings));
       if (department.unlock?.length) {
         const box = make("div", "", "agents-unlock");
         box.append(make("strong", "Aguardando desbloqueio — o que destrava, e de quem é:"));

@@ -138,3 +138,5 @@ html[data-theme="dark"] .agents-check-unknown .agents-check-mark{color:#ffcf7d;b
 .agents-sector-modules{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;font-size:13.5px}
 .agents-module-link{padding:7px 11px}
 @media(max-width:680px){.agents-sector-tab{padding:9px 12px}.agents-sector-modules button{flex:1 1 auto}}
+
+.agents-sector-toggle{margin-top:14px;padding:12px;border:1px solid var(--px-line,#d9e0e9);border-radius:var(--px-radius,14px);background:var(--px-surface-soft,#f9fafb)}
