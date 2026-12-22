@@ -221,7 +221,7 @@ console.log("Chamados: segurança, histórico, conversa e integridade técnica v
 for(const id of ["agenda-sync-state","agenda-feedback","agenda-load-more","agenda-list","agenda-filter"]){
  assert(html.includes('id="'+id+'"'),"Agenda sem estado ou controle acessível: "+id);
 }
-assert(html.includes('src="./assets/agenda.js?v=20261222-3"'),"Módulo Agenda não carregado");
+assert(html.includes('src="./assets/agenda.js?v=20261222-4"'),"Módulo Agenda não carregado");
 const agendaJs=get("assets/agenda.js"),agendaSql=get("supabase/agenda_integrity_v10.sql");
 for(const rpc of ["proxiti_confirm_appointment","proxiti_update_appointment",
  "proxiti_reschedule_appointment"]){
@@ -372,7 +372,7 @@ for(const piece of [
 ])assert(html.includes(piece),"Refinamento incompleto: "+piece);
 assert(!html.includes('data-side-view="content"')&&!html.includes('data-ops-view="content"'),
  "Conteúdo do Site permanece na navegação");
-assert(html.includes('src="./assets/operations.js?v=20261222-4"'),
+assert(html.includes('src="./assets/operations.js?v=20261222-5"'),
  "Navegação sem versão atualizada");
 assert(get("assets/operations.js").includes("content:false"),
  "Área de conteúdo antiga não foi desativada na interface");
@@ -574,3 +574,24 @@ console.log("P0 central: testes ocultos/filtro, prioridade, idade, clientes/agen
     "Teste vazou para Para acompanhar agora");
   console.log("Lote A: testes fora, próximo passo com dono/prazo, contagem coerente verificados.");
 }
+
+// Lote D (auditoria 22/12 itens 5-6): ocultar testes fecha detalhe,
+// escopo visível, encerrado sem "aberto há", agenda histórica.
+const loteDOps=get("assets/operations.js"),loteDAgenda=get("assets/agenda.js");
+assert(loteDOps.includes("closeTicketDetail")&&loteDOps.includes("isTestTicket(state.active)"),
+ "Ocultar testes deve fechar/limpar detalhe de teste aberto");
+assert(loteDOps.includes("ações desabilitadas")&&loteDOps.includes("const manage=!closed&&!isTest"),
+ "Detalhe de teste deve desabilitar ações");
+assert(html.includes('id="ticket-unread-scope"')&&loteDOps.includes('el("ticket-unread-scope")'),
+ "Escopo de não lidos deve ser visível, não só tooltip");
+assert(loteDOps.includes('"encerrado"')&&loteDOps.includes("aberto em "),
+ "Encerrado não pode exibir aberto há X dias");
+assert(loteDOps.includes("chamados reais acessíveis"),
+ "Título de acessíveis deve separar reais de testes");
+assert(loteDAgenda.includes("vencido, sem desfecho registrado"),
+ "Compromisso passado confirmado/planejado sem selo de vencido");
+assert(loteDAgenda.includes("Cliente: "),"Agenda sem nome do cliente");
+assert(loteDAgenda.includes("confirmação e reagendamento de horário passado estão desabilitados"),
+ "Ações de compromisso passado sem tratamento seguro");
+assert(html.includes('value="history"')&&loteDAgenda.includes('currentFilter==="history"'),
+ "Agenda sem filtro separando histórico de futuros");
