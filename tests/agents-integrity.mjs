@@ -14,7 +14,7 @@ const sql = get("supabase/agents_control_v1.sql");
 new Script(modelJs, { filename: "assets/agents-model.js" });
 new Script(js, { filename: "assets/agents.js" });
 assert(html.includes('src="./assets/agents-model.js?v=20261222-13"'), "Modelo de agentes não carregado");
-assert(html.includes('src="./assets/agents.js?v=20261222-12"'), "Sala de agentes não carregada");
+assert(html.includes('src="./assets/agents.js?v=20261222-13"'), "Sala de agentes não carregada");
 assert(html.includes('href="./assets/agents.css?v=20261222-9"'), "Estilos de agentes não carregados");
 for (const path of ["assets/agents-model.js", "assets/agents.js", "assets/agents.css"])
   assert(existsSync(new URL("../" + path, import.meta.url)), path + " ausente");

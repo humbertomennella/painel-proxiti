@@ -15,7 +15,7 @@
   let epoch = 0;
   let loading = false;
   let acting = false;
-  let selectedSector = "atendimento";
+  let selectedSector = (() => { try { return sessionStorage.getItem("proxiti-selected-sector") || "atendimento"; } catch { return "atendimento"; } })();
   let lastRender = null;
   // Tomada manual local: vale nesta dashboard/navegador enquanto o
   // controle registrado no servidor estiver aguardando desbloqueio.
@@ -476,6 +476,7 @@
 
   // ---- Departamentos (lote 2) com interruptor real quando houver tabela ----
   function render(result, statusText, extra) {
+    try { selectedSector = sessionStorage.getItem("proxiti-selected-sector") || selectedSector; } catch {}
     lastRender = { result, statusText, extra };
     el("agents-status").textContent = statusText;
     const summary = el("agents-summary");
@@ -519,6 +520,7 @@
         button.classList.toggle("selected", department.key === selectedSector);
         button.addEventListener("click", () => {
           selectedSector = department.key;
+          try { sessionStorage.setItem("proxiti-selected-sector", selectedSector); } catch {}
           for (const tab of sectorNav.querySelectorAll("[data-sector]")) {
             tab.classList.toggle("selected", tab.dataset.sector === selectedSector);
             tab.setAttribute("aria-pressed", String(tab.dataset.sector === selectedSector));
