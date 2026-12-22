@@ -13,7 +13,7 @@ const sql = get("supabase/agents_control_v1.sql");
 // Sintaxe, carregamento e CSS equilibrado com layout móvel.
 new Script(modelJs, { filename: "assets/agents-model.js" });
 new Script(js, { filename: "assets/agents.js" });
-assert(html.includes('src="./assets/agents-model.js?v=20261222-6"'), "Modelo de agentes não carregado");
+assert(html.includes('src="./assets/agents-model.js?v=20261222-7"'), "Modelo de agentes não carregado");
 assert(html.includes('src="./assets/agents.js?v=20261222-6"'), "Sala de agentes não carregada");
 assert(html.includes('href="./assets/agents.css?v=20261222-6"'), "Estilos de agentes não carregados");
 for (const path of ["assets/agents-model.js", "assets/agents.js", "assets/agents.css"])
@@ -411,6 +411,17 @@ assert(p0Dept.financeiro.unlock.some(u => /vencimento\/recorrência/.test(u.item
 assert(p0Dept.financeiro.unlock.some(u => /Pix/.test(u.item) && /Humberto/.test(u.owner)));
 assert(p0Dept.financeiro.unlock.some(u => /CNPJ/.test(u.item)));
 assert(js.includes("Aguardando desbloqueio"), "Checklist de destrave deve ser visível");
+/* Lote 4 configurações (22/12): todo departamento rotula o bloqueio
+   aguardando desbloqueio com dono e pacote exato do roteiro. */
+for (const dept of p0.departments)
+  assert(dept.unlock?.length && dept.unlock.every(u => u.item && /Dono|Humberto|GPT|Muse|Depende/.test(u.owner)),
+    "Departamento sem destrave rotulado com dono: " + dept.key);
+assert(p0Dept.operacoes.unlock.some(u => /proxiti-notify 404/.test(u.item) && /etapa4-notificacoes/.test(u.owner)));
+assert(p0Dept.operacoes.unlock.some(u => /privacy_accepted_at/.test(u.item) && /etapa3-privacidade-email/.test(u.owner)));
+assert(p0Dept.entrega.unlock.some(u => /NoSuchBucket/.test(u.item) && /etapa6-anexos/.test(u.owner)));
+assert(p0Dept.atendimento.unlock.some(u => /401/.test(u.item) && /agentes-lote5-fila-muse/i.test(u.owner)));
+assert.match(p0ByKey.notificador.note, /Aguardando desbloqueio.*etapa4-notificacoes/s);
+assert.match(p0ByKey["analista-evidencias"].note, /Aguardando desbloqueio.*etapa6-anexos/s);
 for (const routine of deriveRoutines({ now, tickets: [], quotes: [] })) {
   assert.equal(routine.readAt, now, "Rotina sem heartbeat da leitura: " + routine.key);
   assert.equal(routine.runsOnOpen, true, "Rotina deve declarar que roda ao abrir: " + routine.key);
