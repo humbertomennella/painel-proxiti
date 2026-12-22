@@ -66,3 +66,13 @@ assert(operations.includes("muse_urgency,muse_type,muse_escalate,muse_triaged_at
 assert(operations.includes("customer_type"), "Fila não carrega customer_type");
 assert(operations.includes('Usuário doméstico'), "Rótulo de usuário doméstico ausente na fila");
 console.log("PROXITI Muse: fila muse-queue e triagem na criação validadas.");
+
+// Lote 5: pausa real fail-closed + registro + guardas da fila.
+for (const frag of ['proxiti_agent_may_act', 'agentMayAct("respondedor")', 'agentMayAct("triador")',
+  'agentMayAct("rascunhista")', "proxiti_agent_log_activity", "proxiti_agent_enqueue_decision",
+  "auto_reply_blocked", "auto_reply_sent", "queue_triage_blocked", "draft_saved"]) {
+  assert(edge.includes(frag), "Lote 5 ausente na Edge Function: " + frag);
+}
+assert(edge.includes('!["new", "triage"].includes(current.status)'), "Fila grava fora de new/triage");
+assert(!queueBlock.includes("customer_email"), "Fila expõe e-mail do cliente sem necessidade");
+console.log("PROXITI Muse: lote 5 (pausa real e registro) validado.");

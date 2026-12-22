@@ -104,6 +104,29 @@ async function notifyAdministrators(reference: number, event: "created" | "custo
   }
 }
 
+
+/** Lote 5 · Controle real dos agentes (agent_settings, lote 3).
+ * Fail-closed: erro, tabela ausente ou agente desligado/pausa geral =
+ * NÃO age. Sem o SQL do lote 3 aplicado, a auto-resposta e a gravação
+ * da fila ficam desligadas por construção — nunca ligadas por omissão. */
+async function agentMayAct(agentKey: string): Promise<boolean> {
+  try {
+    const { data, error } = await admin.rpc("proxiti_agent_may_act", { p_agent_key: agentKey });
+    return !error && data === true;
+  } catch { return false; }
+}
+/** Registro em agent_activity (append-only). Best-effort: se o lote 3
+ * ainda não foi aplicado, o chamado nunca quebra por causa do registro;
+ * resumo curto, sem texto do cliente nem dado sensível. */
+async function logAgentActivity(agentKey: string, action: string, summary: string, ticketId: string | null): Promise<void> {
+  try {
+    await admin.rpc("proxiti_agent_log_activity", {
+      p_agent_key: agentKey, p_action: action, p_summary: summary.slice(0, 500),
+      p_source_type: ticketId ? "ticket" : "none", p_source_id: ticketId,
+    });
+  } catch { /* registro é best-effort; a ação principal já foi decidida */ }
+}
+
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("origin") || "";
   if (req.method === "OPTIONS") {
@@ -147,7 +170,7 @@ Deno.serve(async (req: Request) => {
       const op = clean(body.op, 20);
       if (op === "queue") {
         const { data, error } = await admin.from("support_tickets")
-          .select("id,reference,subject,description,customer_name,customer_email,customer_type,status,source,created_at,muse_urgency,muse_type,muse_escalate,muse_triaged_at,muse_summary,muse_draft")
+          .select("id,reference,subject,description,customer_name,customer_type,status,source,created_at,muse_urgency,muse_type,muse_escalate,muse_triaged_at,muse_summary,muse_draft")
           .in("status", ["new", "triage"]).order("created_at", { ascending: true }).limit(50);
         if (error) throw error;
         const tickets = (data || []).map((t: any) => ({
@@ -166,20 +189,45 @@ Deno.serve(async (req: Request) => {
         const validType = ["backup", "seguranca", "rede", "hardware", "software", "acesso", "comercial", "geral"].includes(type);
         if (!validUuid(ticketId) || !validUrgency || !validType)
           return json({ error: "Triagem inválida: confira chamado, urgência e tipo." }, 400, origin);
+        if (!await agentMayAct("triador")) {
+          await logAgentActivity("triador", "queue_triage_blocked",
+            "Gravação de triagem bloqueada: triador desligado ou pausa geral.", ticketId);
+          return json({ error: "Triador desligado ou pausa geral ativa na sala de agentes." }, 403, origin);
+        }
         const { data: current, error: readError } = await admin.from("support_tickets")
-          .select("id,reference,muse_escalate").eq("id", ticketId).maybeSingle();
+          .select("id,reference,status,muse_escalate").eq("id", ticketId).maybeSingle();
         if (readError || !current) return json({ error: "Chamado não encontrado." }, 404, origin);
+        if (!["new", "triage"].includes(current.status))
+          return json({ error: "Chamado fora da fila de triagem (status " + current.status + ")." }, 409, origin);
+        // Rascunho só é gravado com o rascunhista ligado; desligado, a
+        // triagem entra sem rascunho e a resposta declara isso.
+        const draftAllowed = !draft || await agentMayAct("rascunhista");
+        const savedDraft = draftAllowed ? draft : "";
         const { error } = await admin.from("support_tickets").update({
           muse_urgency: urgency, muse_type: type, muse_escalate: escalate,
           muse_triaged_at: new Date().toISOString(), muse_summary: summary || null,
-          muse_draft: draft || null, updated_at: new Date().toISOString(),
+          muse_draft: savedDraft || null, updated_at: new Date().toISOString(),
         }).eq("id", ticketId);
         if (error) throw error;
+        await logAgentActivity("triador", "queue_triage_written",
+          "Triagem da fila Muse gravada no chamado #" + current.reference +
+          " (urgência " + urgency + ", tipo " + type + (escalate ? ", escalado" : "") + ").", ticketId);
+        if (savedDraft) {
+          // Rascunho vira item da fila de decisões (dedupe no banco);
+          // aprovar registra a aprovação, o envio continua do Humberto.
+          try {
+            await admin.rpc("proxiti_agent_enqueue_decision", {
+              p_agent_key: "rascunhista", p_kind: "reply_draft",
+              p_title: "Rascunho de resposta do chamado #" + current.reference,
+              p_payload: { text: savedDraft }, p_source_type: "ticket", p_source_id: ticketId,
+            });
+          } catch { /* decisão é best-effort; rascunho já está no chamado */ }
+        }
         // Crítico novo (não era escalado antes): aviso por e-mail ao admin
         // pelo canal Resend já existente. Não reenvia se já estava escalado.
         if (escalate && !current.muse_escalate)
           await notifyAdministrators(current.reference, "muse_critical", ticketId);
-        return json({ ok: true }, 200, origin);
+        return json({ ok: true, draft_saved: !!savedDraft }, 200, origin);
       }
       return json({ error: "Operação da fila desconhecida." }, 400, origin);
     }
@@ -456,7 +504,13 @@ Deno.serve(async (req: Request) => {
       // sem quebrar a criação. A resposta nunca usa a RPC de resposta da
       // equipe (ela exige técnico autenticado) nem inventa preço/prazo.
       const auto = autoReplyFor(triage, subject, description);
-      if (auto.simple && auto.text) {
+      if (auto.simple && auto.text && !await agentMayAct("respondedor")) {
+        // Simples, mas respondedor desligado/pausa geral (ou lote 3 ainda
+        // não aplicado): nada é enviado; fica o registro do bloqueio.
+        await logAgentActivity("respondedor", "auto_reply_blocked",
+          "Auto-resposta de simples bloqueada no chamado #" + ticket.reference +
+          ": respondedor desligado ou pausa geral.", ticket.id);
+      } else if (auto.simple && auto.text) {
         try {
           const { error: autoError } = await admin.from("support_messages").insert({
             ticket_id: ticket.id, sender_kind: "muse", body: auto.text,
@@ -467,6 +521,9 @@ Deno.serve(async (req: Request) => {
               muse_auto_reply: auto.text, updated_at: new Date().toISOString(),
             }).eq("id", ticket.id);
             if (flagError) console.warn("PROXITI: resposta automática enviada, mas o registro no chamado falhou.", flagError.code || "unknown");
+            await logAgentActivity("respondedor", "auto_reply_sent",
+              "Auto-resposta de simples enviada no chamado #" + ticket.reference +
+              " (" + auto.reason + ").", ticket.id);
           } else {
             console.warn("PROXITI: resposta automática não enviada (migração pendente?).", autoError.code || "unknown");
           }

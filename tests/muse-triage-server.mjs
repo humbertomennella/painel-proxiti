@@ -51,6 +51,9 @@ const autoCases = [
   ["ajuda", "", false],
   ["Wi-Fi caindo e perdi meus arquivos", "", false],
   ["Wi-Fi caindo, quanto custa um roteador novo?", "", false],
+  ["Wi-Fi caindo, é urgente, preciso agora mesmo", "O sinal some no quarto e preciso trabalhar.", false],
+  ["Notebook lento, vocês cobram quanto para arrumar?", "Está travando ao abrir programas.", false],
+  ["Wi-Fi caindo de novo, um absurdo, vou ao Procon", "O sinal some justo no cômodo onde trabalho.", false],
 ];
 for (const [subject, description, expected] of autoCases) {
   const triage = triageText(subject, description);
@@ -59,7 +62,7 @@ for (const [subject, description, expected] of autoCases) {
   if (expected) {
     assert(auto.text && auto.text.length > 0 && auto.text.length <= 2000, subject + ": texto automático inválido");
     assert(auto.text.includes("Muse"), subject + ": resposta sem identificação");
-    assert(auto.text.includes("técnico humano"), subject + ": resposta sem saída para humano");
+    assert(auto.text.includes("responsável humano"), subject + ": resposta sem saída para humano");
     assert(!auto.text.includes("R$"), subject + ": resposta automática promete preço");
     assert(!/prazo de|em até \d+/.test(auto.text), subject + ": resposta automática promete prazo");
   } else {

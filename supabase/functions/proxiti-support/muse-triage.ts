@@ -1,5 +1,5 @@
 /* PROXITI · Triagem Muse no servidor (fase 2 + auto-resposta de simples).
-   Versão 1.1-auto.
+   Versão 1.2-auto (lote 5: blockers de urgência/preço/insatisfação reforçados; textos solo e assíncronos).
    Port determinístico das regras de assets/muse-triage.js: mesmos termos,
    mesma ordem de tipos, mesma lógica de urgência/escalonamento. Sem envio
    externo e sem IA generativa. Usado pela Edge Function no `create` para
@@ -109,7 +109,7 @@ export function triageText(subject: string, description: string): MuseTriageResu
    - texto com conteúdo suficiente e um só tema claro (vago ou com 3+
      sinais de tipos diferentes não é simples).
    A resposta se identifica como automática (Muse/PROXITI), é em pt-BR,
-   sem jargão, só com passos reversíveis, e diz que um técnico humano
+   sem jargão, só com passos reversíveis, e diz que o responsável humano
    revisa e pode assumir a qualquer momento. */
 
 export interface MuseAutoReply {
@@ -122,7 +122,7 @@ const AUTO_BLOCKERS: string[] = [
   // Preço / comercial (o assunto "Checkup em casa" do formulário não entra:
   // é o nome da avaliação gratuita, não um pedido de preço).
   "orcamento", "proposta", "preco", "valor", "plano", "contrato",
-  "quanto custa", "contratar",
+  "quanto custa", "contratar", "custa", "cobram", "cobranca", "desconto",
   // Perda de dados / recuperação.
   "perdi", "perdido", "perdidos", "sumiu", "sumiram", "backup falhou",
   "recuperar arquivo", "recuperacao", "restaurar",
@@ -131,7 +131,11 @@ const AUTO_BLOCKERS: string[] = [
   "malware", "virus", "conta invadida", "vazamento", "criptografou",
   // Insatisfação / cancelamento.
   "insatisfeito", "insatisfeita", "pessimo", "pessima", "reclamar",
-  "reclamacao", "cancelar", "reembolso", "indenizacao",
+  "reclamacao", "cancelar", "reembolso", "indenizacao", "absurdo",
+  "vergonha", "nunca mais", "procon", "decepcionado", "decepcionada",
+  // Urgência declarada: formato assíncrono não resolve urgência; humano decide.
+  "urgente", "urgencia", "parou tudo", "agora mesmo", "imediatamente",
+  "o quanto antes", "emergencia",
   // Acesso remoto / mudança de infraestrutura.
   "acesso remoto", "teamviewer", "anydesk", "servidor", "migrar",
   "instalar", "instalacao", "rede da empresa", "trocar roteador",
@@ -151,29 +155,30 @@ const AUTO_BACKUP_GUIDE: string[] = [
 
 const AUTO_FOOTER =
   "\n\nSou a Muse, do atendimento PROXITI — esta é uma resposta automática " +
-  "para um caso simples. Um técnico humano revisa todos os chamados e pode " +
-  "assumir a qualquer momento; se preferir falar com uma pessoa, é só " +
-  "responder aqui.";
+  "para um caso simples. O responsável humano pela PROXITI revisa todos os " +
+  "chamados; se preferir falar com ele, é só responder aqui — o retorno " +
+  "humano é assíncrono, até o próximo dia útil. Ninguém entra no seu " +
+  "computador e nunca pedimos senha ou código.";
 
 const AUTO_TEXTS: Record<string, string> = {
   rede:
-    "Olá! Recebemos seu chamado sobre o Wi-Fi. Antes de um técnico assumir, " +
-    "tenta estes 3 passos — são reversíveis e resolvem a maioria dos casos: " +
+    "Olá! Recebemos seu chamado sobre o Wi-Fi. " +
+    "tente estes 3 passos — são reversíveis e resolvem a maioria dos casos: " +
     "1) Desligue o roteador e o modem da tomada por 30 segundos e ligue de novo. " +
     "2) Deixe o roteador no alto, no centro da casa, longe de paredes grossas, " +
     "espelhos e da TV. 3) Teste a internet perto do roteador: se perto funciona " +
     "e longe não, o problema é cobertura, não a internet. Se continuar caindo " +
-    "em todos os cômodos, responde aqui que um técnico humano assume seu chamado." +
+    "em todos os cômodos, responda aqui que o responsável humano assume seu chamado." +
     AUTO_FOOTER,
   software:
-    "Olá! Recebemos seu chamado sobre o computador lento. Tenta estes passos — " +
+    "Olá! Recebemos seu chamado sobre o computador lento. Tente estes passos — " +
     "são reversíveis: 1) Feche os programas que não está usando. 2) Reinicie o " +
     "computador. 3) Confira o espaço livre em disco — disco cheio deixa tudo " +
     "lento. 4) Veja se há atualização pendente do sistema. Se continuar lento " +
-    "depois disso, responde aqui que um técnico humano assume seu chamado." +
+    "depois disso, responda aqui que o responsável humano assume seu chamado." +
     AUTO_FOOTER,
   acesso:
-    "Olá! Recebemos seu chamado sobre senha ou segundo fator. Tenta assim: " +
+    "Olá! Recebemos seu chamado sobre senha ou segundo fator. Tente assim: " +
     "1) Use o link oficial “Esqueci a senha” do próprio serviço para redefinir. " +
     "2) Nunca compartilhe sua senha ou código de verificação com ninguém — nem " +
     "com a gente. 3) Confira se o Caps Lock está ativado. Se não tiver código " +
@@ -184,7 +189,7 @@ const AUTO_TEXTS: Record<string, string> = {
     "os arquivos importantes para um HD externo ou nuvem — e só apague o original " +
     "depois de confirmar que a cópia abriu. 2) Teste a restauração de um arquivo " +
     "para confirmar que o backup funciona. Se for recuperar arquivos já perdidos " +
-    "ou o backup falhou, responde aqui que um técnico humano assume seu chamado." +
+    "ou o backup falhou, responda aqui que o responsável humano assume seu chamado." +
     AUTO_FOOTER,
 };
 

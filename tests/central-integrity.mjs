@@ -472,7 +472,7 @@ assert(!/proxiti_staff_reply/.test(edge.split("muse-queue")[1]||""),
 /* Auto-resposta de simples (autorizado 2026-12-06 20:32 -03): só no
    `create`, só para casos rotineiros, nunca pela fila muse-queue. */
 const museAutoMigration=get("supabase/muse_auto_reply_v1.sql");
-assert(museServer.includes("autoReplyFor")&&museServer.includes("1.1-auto")&&
+assert(museServer.includes("autoReplyFor")&&museServer.includes("1.2-auto")&&
  edge.includes('sender_kind: "muse"')&&edge.includes("muse_auto_replied_at")&&
  museAutoMigration.includes("sender_kind in ('customer', 'staff', 'muse')")&&
  museAutoMigration.includes("'muse_replied'")&&
