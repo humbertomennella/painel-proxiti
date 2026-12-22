@@ -8,8 +8,11 @@
       (newlyArrived.has(ticket.status)&&!seen(ticket.id))||
       (canReadMessages&&messagesReady&&unread(ticket.id)>0)
     );
+  const isTest=t=>/\bteste\b/i.test(String(t?.subject||""))||
+    /teste\s*[—-]\s*ignorar/i.test(String(t?.customer_name||""));
   function summarize(tickets,options={}){
-    const list=Array.isArray(tickets)?tickets:[];
+    // P0: testes fora dos números/recentes reais (filtro, não exclusão).
+    const list=(Array.isArray(tickets)?tickets:[]).filter(t=>!isTest(t));
     const seen=options.seen||(()=>false),unread=options.unread||(()=>0);
     const canReadMessages=!!options.canReadMessages,messagesReady=!!options.messagesReady;
     const complete=!options.readIssue&&(!canReadMessages||messagesReady);
@@ -36,5 +39,5 @@
       at:Number(options.at)||Date.now(),sampleSize:list.length,sampleLimit:Number(options.sampleLimit)||100
     };
   }
-  window.PROXITI_OVERVIEW_MODEL=Object.freeze({attention,summarize});
+  window.PROXITI_OVERVIEW_MODEL=Object.freeze({attention,summarize,isTest});
 })();

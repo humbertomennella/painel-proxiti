@@ -90,7 +90,7 @@ for(const rule of ["create or replace function public.proxiti_ticket_access",
 }
 assert(get("assets/operations.js").includes("const nextGeneration=state.accessGeneration+1"),
  "Reingresso não deve aceitar consultas da sessão anterior");
-assert(get("assets/operations.js").includes("state.tickets.filter(hasAttention)")&&
+assert(get("assets/operations.js").includes("real.filter(hasAttention)")&&
  get("assets/overview-model.js").includes('ticket.status!=="closed"'),
  "Fila e visão geral devem excluir históricos encerrados das pendências");
 assert(techCss.includes("@media(max-width:680px)"),"Ferramentas sem layout móvel");
@@ -221,7 +221,7 @@ console.log("Chamados: segurança, histórico, conversa e integridade técnica v
 for(const id of ["agenda-sync-state","agenda-feedback","agenda-load-more","agenda-list","agenda-filter"]){
  assert(html.includes('id="'+id+'"'),"Agenda sem estado ou controle acessível: "+id);
 }
-assert(html.includes('src="./assets/agenda.js?v=20260926-1"'),"Módulo Agenda não carregado");
+assert(html.includes('src="./assets/agenda.js?v=20261222-1"'),"Módulo Agenda não carregado");
 const agendaJs=get("assets/agenda.js"),agendaSql=get("supabase/agenda_integrity_v10.sql");
 for(const rpc of ["proxiti_confirm_appointment","proxiti_update_appointment",
  "proxiti_reschedule_appointment"]){
@@ -372,7 +372,7 @@ for(const piece of [
 ])assert(html.includes(piece),"Refinamento incompleto: "+piece);
 assert(!html.includes('data-side-view="content"')&&!html.includes('data-ops-view="content"'),
  "Conteúdo do Site permanece na navegação");
-assert(html.includes('src="./assets/operations.js?v=20260927-3"'),
+assert(html.includes('src="./assets/operations.js?v=20261222-1"'),
  "Navegação sem versão atualizada");
 assert(get("assets/operations.js").includes("content:false"),
  "Área de conteúdo antiga não foi desativada na interface");
@@ -481,3 +481,21 @@ assert(museServer.includes("autoReplyFor")&&museServer.includes("1.2-auto")&&
 assert(ops.includes("Muse · PROXITI — resposta automática"),
  "Painel não rotula a resposta automática da Muse");
 console.log("PASS: mesa técnica, direitos, segurança e IDs preservados.");
+
+// P0 22/12: testes ocultos com filtro, prioridade/idade, zero falso fora.
+const opsJs=get("assets/operations.js");
+assert(html.includes('id="ticket-show-tests"'),"Filtro visível de testes ausente");
+assert(opsJs.includes("showTestTickets:false"),"Testes devem nascer ocultos");
+assert(opsJs.includes("Mini-mapa vencido (prazo de 2 dias úteis)"),"Prioridade por prazo ausente");
+assert(opsJs.includes("Parado há mais de 48h"),"Prioridade por parado >48h ausente");
+assert(opsJs.includes("ticketAgeLabel"),"Idade do chamado ausente");
+assert(html.includes('id="ticket-metric-open">—<'),"Métrica inicial não pode ser zero falso");
+assert(html.includes('id="clients-v16-count">carregando…<'),"Clientes não pode nascer 0");
+assert(get("assets/clients-v16.js").includes("não verificado"),"Clientes sem estado não-verificado");
+assert(get("assets/agenda.js").includes("ticket_appointments")&&
+ get("assets/agenda.js").includes('event.detail?.view==="agenda"'),
+ "Agenda deve rotular fonte e reler ao abrir");
+assert(get("assets/commercial-v15.js").includes("Próxima ação:")&&
+ get("assets/commercial-v15.js").includes("Sem próxima ação definida"),
+ "Comercial sem próxima ação derivada/declarada");
+console.log("P0 central: testes ocultos/filtro, prioridade, idade, clientes/agenda/comercial sem zero falso verificados.");

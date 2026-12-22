@@ -167,11 +167,20 @@ function renderActionQueue(){
      quote.status==="issued"?"Aguardando resposta do cliente":
        quote.status==="draft"?"Rascunho aguardando revisão":
          "Proposta aceita · conferir registros financeiros e execução";
+   // P0: próxima ação derivada do estado real, ou ausência declarada.
+   const nextAction=quote.expired?
+     "Próxima ação: follow-up ou encerramento — validade encerrada sem resposta; rascunho na sala de agentes.":
+     quote.status==="issued"?
+     "Próxima ação: aguardar resposta até a validade; sem retorno, follow-up aprovado por você.":
+     quote.status==="draft"?
+     "Próxima ação: revisar itens/preço vigente e emitir, ou descartar o rascunho.":
+     "Sem próxima ação definida nos dados carregados (não há vencimento/recorrência cadastrados): abra a proposta para conferir saldo recebido e execução.";
    card.append(make("strong","Proposta #"+quote.reference+
      " · Chamado #"+(ticket?.reference??"—")),
      make("span",label),
      make("small","Validade: "+shortDate(quote.valid_until)+
-       " · Situação: "+(name[quote.status]||quote.status)));
+       " · Situação: "+(name[quote.status]||quote.status)),
+     make("small",nextAction));
    const open=make("button","Abrir proposta","secondary");open.type="button";
    open.addEventListener("click",()=>{
      if(!ok())return;
@@ -219,6 +228,7 @@ async function refresh({keepDetail=true}={}){
  state.loading=true;
  const client=active().client,uid=active().user.id,epoch=state.epoch;
  feedback("Atualizando serviços, chamados, orçamentos e indicadores…");
+ if(!state.quotes.length)el("commercial-actions-count").textContent="Consultando propostas…";
  try{
    const [services,tickets,staff,quotes,summary]=await Promise.all([
      read(client.from("commercial_services").select("id,code,title,description,unit_label,price_cents,internal_cost_cents,partner_cost_cents,estimated_minutes,active").order("title").limit(500)),
@@ -235,9 +245,16 @@ async function refresh({keepDetail=true}={}){
    if(keepDetail&&state.selected)await selectQuote(state.selected);
  }catch(error){
    if(ok(client,uid,epoch)){
-     feedback("Não foi possível confirmar todos os dados. Tente Atualizar. "+error.message,true);
+     feedback("Comercial não verificado — falha de leitura, nenhum zero é afirmado. Tente Atualizar. "+error.message,true);
      for(const id of ["commercial-kpi-quotes","commercial-kpi-approved","commercial-kpi-received",
        "commercial-kpi-planned","commercial-kpi-paid"])el(id).textContent="—";
+     el("commercial-actions-count").textContent="não verificado";
+     if(!state.quotes.length)el("commercial-actions-queue").replaceChildren(
+       empty("Próximas ações não verificadas — a leitura falhou; não conclua que há zero contatos/propostas."));
+     el("commercial-services-count").textContent=state.services.length?
+       el("commercial-services-count").textContent:"não verificado";
+     el("reports-commercial-status").textContent=
+       "Indicadores comerciais não verificados — falha de leitura; nenhum zero é afirmado.";
    }
  }finally{if(ok(client,uid,epoch))state.loading=false;}
 }

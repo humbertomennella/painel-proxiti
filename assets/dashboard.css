@@ -48,3 +48,15 @@
  .dashboard-funnel{grid-template-columns:repeat(2,minmax(0,1fr))}
  .dashboard-table{display:block;overflow-x:auto}
 }
+/* P0: manual recolhido/rotulado e tabela sem corte em largura média. */
+.dashboard-manual{margin:20px 0 0;border:1px dashed var(--hatch-widget-border,#d9dee6);border-radius:12px;padding:14px 16px}
+.dashboard-manual>summary{cursor:pointer;font-weight:700}
+@media(max-width:1024px){
+ .dashboard-table{display:block;overflow-x:auto;max-width:100%}
+ .dashboard-funnel{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .dashboard-board{min-width:0}
+}
+@media(max-width:480px){
+ .dashboard-funnel{grid-template-columns:1fr}
+ .dashboard-form label{min-width:0}
+}

@@ -30,7 +30,7 @@
      "T"+pad(date.getHours())+":"+pad(date.getMinutes());
  };
  let generation=0,loaded=0,entries=[],tickets=new Map(),hasMore=false,
-   fetching=false,currentFilter="",lastSync=0;
+   fetching=false,currentFilter="",lastSync=0,loadFailed=false;
  const current=(gen,active)=>gen===generation&&allowed(session())&&
    session()?.client===active.client&&session()?.user?.id===active.user.id;
  function feedback(message="",error=false){
@@ -45,8 +45,9 @@
      "Atualizando agenda. Os registros anteriores permanecem visíveis até a confirmação.":
      "Consultando compromissos autorizados…";
    else if(phase==="ready")
-     node.textContent="Agenda consultada às "+new Date(lastSync).toLocaleTimeString("pt-BR",
-       {hour:"2-digit",minute:"2-digit"})+
+     node.textContent="Fonte: compromissos dos chamados (ticket_appointments) · consultada em "+
+       new Date(lastSync).toLocaleString("pt-BR",{dateStyle:"short",timeStyle:"short"})+
+       (Date.now()-lastSync>5*60000?" · leitura antiga: use Atualizar":"")+
        (hasMore?". Há mais compromissos disponíveis na próxima página.":".");
    else if(phase==="error")node.textContent=lastSync?
      "Falha na consulta. Os compromissos exibidos podem estar desatualizados. Atualize novamente.":
@@ -233,10 +234,13 @@
        Date.parse(row.starts_at)+Number(row.duration_minutes)*60000>=now)));
    const list=el("agenda-list");list.replaceChildren();
    if(!visible.length)list.append(make("p",fetching?"Consultando compromissos…":
+     loadFailed&&!lastSync?"Agenda não verificada — a leitura falhou; nenhum zero é afirmado. Use Atualizar.":
      hasMore?"Nenhum compromisso nesta página. Carregue mais para continuar.":
-     "Nenhum compromisso nesta visualização.","ops-muted"));
+     "Nenhum compromisso nesta visualização (verificado na última consulta).","ops-muted"));
    for(const row of visible){const card=cardFor(row);if(card)list.append(card);}
-   el("agenda-count").textContent=visible.length+" exibido"+(visible.length===1?"":"s")+
+   el("agenda-count").textContent=(fetching&&!lastSync)?"consultando…":
+     (loadFailed&&!lastSync)?"não verificado":
+     visible.length+" exibido"+(visible.length===1?"":"s")+
      (hasMore?" · há mais páginas":"")+
      (currentFilter==="upcoming"?" · planejados e confirmados":" · histórico acessível");
    el("agenda-load-more").hidden=!hasMore;
@@ -277,10 +281,11 @@
        entries.push(row);seen.add(row.id);
      }
      loaded=offset+batch.length;hasMore=rows.length>PAGE_SIZE;
-     lastSync=Date.now();render();sync("ready");
+     lastSync=Date.now();loadFailed=false;render();sync("ready");
    }catch(error){
      if(!current(gen,active))return;
-     feedback("Falha ao consultar agenda: "+error.message,true);
+     loadFailed=true;
+     feedback("Falha ao consultar agenda (não verificado, nenhum zero afirmado): "+error.message,true);
      sync("error");render();
    }finally{if(current(gen,active)){fetching=false;render();}}
  }
@@ -288,6 +293,8 @@
  el("agenda-filter").addEventListener("change",()=>void loadAgenda());
  el("agenda-load-more").addEventListener("click",()=>void loadAgenda(true));
  document.addEventListener("proxiti-agenda-refresh",()=>void loadAgenda());
+ document.addEventListener("proxiti-view-changed",event=>{
+   if(event.detail?.view==="agenda")void loadAgenda();});
  document.addEventListener("proxiti-session-ended",clear);
  document.addEventListener("proxiti-session-ready",event=>{
    if(!allowed(event.detail))clear();
