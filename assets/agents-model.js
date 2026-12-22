@@ -179,7 +179,7 @@
             "Trava: nunca responde preço, urgência, segurança, perda de dados ou insatisfação; desligado ou pausado, não envia.",
             autoReplies && autoReplies.count > 0
               ? "Prova real: muse_auto_replied_at gravado em chamado."
-              : "Bloqueio exato: destrave do lote 5 (migração + Edge Function republicada + respondedor ligado) ainda sem prova em chamado."),
+              : "Aguardando desbloqueio: destrave do lote 5 (migração + Edge Function republicada + respondedor ligado) ainda sem prova em chamado. Dono: Humberto (segredo nos dois campos seguros) + GPT (pacote agentes-lote5-fila-MUSE.md, roteiro item 2, após o item 1)."),
           agent("rascunhista", "Rascunhista",
             "Prepara rascunho de resposta por regras para você revisar e enviar.",
             !tickets ? "unverified" : drafts.length ? "working" : "ready",
@@ -207,7 +207,7 @@
                 : "Nenhum marcador de evidência nas mensagens acessíveis.",
             evidence ? time(evidence.latestAt) : null,
             "Trava: nunca pede senha, código ou documento sensível.",
-            "Bloqueio exato: o bucket privado ticket-evidence não existe; a evidência do cliente ainda não mora no chamado."),
+            "Aguardando desbloqueio: o bucket privado ticket-evidence não existe (sonda 22/12: NoSuchBucket); a evidência do cliente ainda não mora no chamado e vai pelo WhatsApp. Dono: GPT (pacote etapa6-anexos.md/.sql, roteiro item 3); Humberto não precisa fazer nada se proxiti_is_admin() conferir."),
           agent("montador", "Montador de mini-mapa/relatório",
             "Monta a estrutura do mini-mapa/relatório a partir do chamado para sua assinatura.",
             !reports || !tickets ? "unverified" : miniMapPending.length ? "working" : "ready",
@@ -290,7 +290,7 @@
                   "Texto estático do site não é lido daqui; sem medição de visitas (RPC de analytics inexistente).",
             null,
             "Trava: correção só via PR aprovado; nunca promete sessão, R$ 500/mês ou diagnóstico de 20 min.",
-            "Bloqueio da medição: RPC proxiti_pageview inexistente."),
+            "Aguardando desbloqueio (medição): RPC proxiti_pageview inexistente (sonda 22/12: 404 PGRST202). Dono: GPT (pacote etapa8-simulador-dados.md/.sql parte 1, roteiro item 4)."),
           agent("produtor-instagram", "Produtor de Instagram",
             "Prepara carrosséis e legendas do @proxi_ti para publicação manual.",
             "unverified",
@@ -367,7 +367,7 @@
             "Hoje só há alerta dentro da dashboard aberta; e-mail não é afirmado.",
             null,
             "Trava: nenhum aviso sai sem canal real configurado e testado.",
-            "Bloqueio exato: sem provedor de e-mail configurado (Resend/Brevo), secrets e triggers pendentes."),
+            "Aguardando desbloqueio: sem provedor de e-mail configurado, a Edge Function proxiti-notify não existe (sonda 22/12: 404) e nenhum aviso sai — nem resposta/proposta/status ao cliente, nem novo chamado ao Humberto. Dono: Humberto cria a conta gratuita e entrega a chave pelo canal seguro + DNS (roteiro item 5); GPT configura função/triggers/SMTP (pacote etapa4-notificacoes.md/.sql, roteiro item 6)."),
           agent("vigia-parado", "Vigia de parado",
             "Sinaliza prazo de triagem (2 dias úteis), chamado parado e espera longa.",
             !tickets ? "unverified" : (stuck.length || triageDeadlineRisk.length) ? "working" : "ready",
@@ -427,7 +427,7 @@
             ].join(" "),
             null,
             "Trava: só marca e lista; exclusão continua sendo sua, item a item.",
-            "Aceite de privacidade gravado e exclusão real de conta dependem das etapas 3 e 8.")
+            "Aguardando desbloqueio: aceite de privacidade gravado (privacy_accepted_at) e confirmação de e-mail dependem do GPT (pacote etapa3-privacidade-email.md/.sql, roteiro item 7; versão do cliente já é 2026-12-22) e a exclusão real de conta do procedimento da etapa 8 parte 2 (roteiro item 9, confirmação sua por pedido).")
         ]
       },
       {
@@ -477,17 +477,39 @@
 
     // P0: checklist visível do que destrava Marketing e Financeiro, com dono.
     const UNLOCK = {
+      atendimento: [
+        { item: "Fila Muse lendo e depositando rascunho (sonda 22/12: 401, segredo divergente)", owner: "Humberto cola o segredo novo nos dois campos seguros; GPT aplica agentes-lote5-fila-MUSE.md (roteiro item 2)" },
+        { item: "Fila de decisões/histórico/controle registrados no banco", owner: "GPT aplica agentes-lote3.md/.sql (roteiro item 1, antes do item 2)" }
+      ],
+      entrega: [
+        { item: "Bucket privado ticket-evidence + RLS (evidência do cliente no chamado; sonda 22/12: NoSuchBucket)", owner: "GPT aplica etapa6-anexos.md/.sql (roteiro item 3)" }
+      ],
+      comercial: [
+        { item: "Lembrete/follow-up fora da dashboard por e-mail", owner: "Humberto cria a conta do provedor + DNS (roteiro item 5); GPT configura etapa4-notificacoes (roteiro item 6)" }
+      ],
       marketing: [
-        { item: "Provedor de e-mail configurado (notificação/confirmação/magic link)", owner: "Humberto aprova o provedor; GPT configura secrets/triggers" },
-        { item: "Bucket privado ticket-evidence + RLS (evidência do cliente no chamado)", owner: "GPT aplica o pacote SQL" },
+        { item: "Provedor de e-mail configurado (notificação/confirmação/magic link)", owner: "Humberto aprova o provedor; GPT configura secrets/triggers (etapa4-notificacoes, roteiro itens 5–6)" },
+        { item: "Bucket privado ticket-evidence + RLS (evidência do cliente no chamado)", owner: "GPT aplica o pacote SQL etapa6-anexos (roteiro item 3)" },
         { item: "@proxi_ti verificado: abrir perfil e converter para profissional no app", owner: "Humberto, no aplicativo" },
-        { item: "Analytics agregado do site (RPC proxiti_pageview)", owner: "GPT aplica o pacote SQL" }
+        { item: "Analytics agregado do site (RPC proxiti_pageview; sonda 22/12: 404)", owner: "GPT aplica o pacote SQL etapa8-simulador-dados parte 1 (roteiro item 4)" }
       ],
       financeiro: [
         { item: "Recebível com vencimento/recorrência (mensalidade R$ 249 e 2ª metade do Raio-X)", owner: "Muse constrói; GPT aplica o SQL aditivo" },
-        { item: "Chave Pix no portal ou só no WhatsApp + nome do recebedor", owner: "Humberto decide" },
-        { item: "CNPJ/nota resolvidos antes da primeira venda", owner: "Humberto" },
-        { item: "Provedor de e-mail para cobrança/lembrete fora da dashboard", owner: "Humberto aprova o provedor; GPT configura" }
+        { item: "Chave Pix no portal ou só no WhatsApp + nome do recebedor (hoje: só WhatsApp após o aceite, sem cobrança automática)", owner: "Humberto decide (etapa7-pagamento, roteiro item 10)" },
+        { item: "CNPJ/nota resolvidos antes da primeira venda", owner: "Humberto (roteiro item 10)" },
+        { item: "Provedor de e-mail para cobrança/lembrete fora da dashboard", owner: "Humberto aprova o provedor; GPT configura etapa4-notificacoes (roteiro itens 5–6)" }
+      ],
+      operacoes: [
+        { item: "Notificador por e-mail: novo chamado para você; resposta/proposta/status para o cliente (sonda 22/12: proxiti-notify 404)", owner: "Humberto conta do provedor + chave pelo canal seguro + DNS (roteiro item 5); GPT etapa4-notificacoes.md/.sql (roteiro item 6)" },
+        { item: "Aceite de privacidade gravado (privacy_accepted_at) + confirmação de e-mail da conta", owner: "GPT etapa3-privacidade-email.md/.sql (roteiro item 7; confirmação só após o SMTP do item 6)" },
+        { item: "Entrar sem senha (magic link) entregando de verdade", owner: "GPT etapa5-magic-link.md (roteiro item 8, após provedor/SMTP)" },
+        { item: "Exclusão real de conta executável (hoje: pedido vira chamado, prazo 15 dias)", owner: "GPT etapa8-simulador-dados parte 2 (roteiro item 9); Humberto confirma cada exclusão real" }
+      ],
+      qualidade: [
+        { item: "Resumo/alertas fora da dashboard", owner: "Depende do Notificador: Humberto provedor/DNS (roteiro item 5), GPT etapa 4 (roteiro item 6)" }
+      ],
+      whatsapp: [
+        { item: "Piloto WhatsApp com número/servidor/cliente piloto", owner: "Humberto decide e aprova custo antes; nada é vendido como pronto" }
       ]
     };
     for (const department of departments) department.unlock = UNLOCK[department.key] || null;
@@ -916,7 +938,7 @@
             "grupos de inconsistência para sua decisão") + "; nada é apagado por esta rotina."
           : "Nenhuma inconsistência contável nos registros acessíveis.",
         [], { checklist,
-          note: "Aceite de privacidade gravado e exclusão real de conta continuam bloqueados (etapas 3 e 8)." }));
+          note: "Aguardando desbloqueio: aceite de privacidade gravado (etapa 3, roteiro item 7, dono GPT) e exclusão real de conta (etapa 8 parte 2, roteiro item 9, dono GPT + sua confirmação por pedido)." }));
     }
 
     // 10) Guardião de honestidade por regras sobre tudo que pode sair.
@@ -975,7 +997,7 @@
             "itens do checklist para corrigir via PR aprovado") + "."
           : "Checklist dos blocos publicados sem sinal fora da oferta.",
         [], { checklist,
-          note: "Sem medição de visitas: a RPC de analytics não existe; nada é afirmado sobre tráfego." }));
+          note: "Aguardando desbloqueio: sem medição de visitas — a RPC proxiti_pageview não existe (sonda 22/12: 404); nada é afirmado sobre tráfego. Dono: GPT (etapa8 parte 1, roteiro item 4)." }));
     }
 
     // 12) Resumidor do dia como lista de ações priorizada.
@@ -1012,7 +1034,7 @@
             "ações derivadas dos registros") + ", da mais urgente para a menos."
           : "Sem ação pendente derivável dos registros acessíveis agora.",
       actions.slice(0, 6),
-      { note: "Entrega fora da dashboard continua bloqueada: sem provedor de e-mail configurado." }));
+      { note: "Aguardando desbloqueio: entrega fora da dashboard sem provedor de e-mail (roteiro itens 5–6; dono Humberto conta/DNS, GPT etapa 4)." }));
 
     return routines;
   }
