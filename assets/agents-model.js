@@ -173,16 +173,25 @@
     const agent = (key, name, does, state, pending, lastMs, lock, note) => {
       const failedDeps = (DEPENDS[key] || []).filter(dep => failures.has(dep));
       const activated = state === "working" || state === "ready";
+      const last = lastMs === -Infinity || lastMs === undefined ? null : lastMs;
+      const staleDays = last === null ? null : Math.floor((now - last) / 86400000);
       const heartbeat = {
-        lastMs: lastMs === -Infinity || lastMs === undefined ? null : lastMs,
+        lastMs: last,
         activated,
+        // Próxima verificação nunca aparece vencida sem rótulo: rotina
+        // derivada verifica na leitura atual e na próxima abertura/
+        // atualização; bloqueado/offline é atraso aguardando desbloqueio,
+        // sem data futura inventada.
         next: state === "blocked" || state === "offline"
-          ? "não ativado — aguardando desbloqueio (checklist do departamento)"
+          ? "atrasada — aguardando desbloqueio (checklist do departamento, com dono/pacote; sem data inventada)"
           : state === "unverified"
-            ? "não ativado nesta leitura — fonte não verificada"
+            ? "atrasada nesta leitura — fonte não verificada (verifica de novo ao atualizar a sala)"
             : (DEPENDS[key] || []).length
-              ? "ao abrir ou atualizar a sala (sem execução em segundo plano)"
-              : "não ativado nesta dashboard — sem rotina ligada aqui",
+              ? "verificado nesta leitura (" + stamp(now) + "); próxima verificação ao abrir ou atualizar a sala (sem execução em segundo plano)" +
+                (staleDays !== null && staleDays >= 1
+                  ? " · última atividade há " + staleDays + " dia(s), sem execução registrada desde então"
+                  : "")
+              : "não ativado nesta dashboard — sem rotina ligada aqui (sem próxima verificação prometida)",
         error: failedDeps.length
           ? "erro nesta leitura: " + failedDeps.map(dep => SOURCE_LABEL[dep] || dep).join(", ") +
             " não verificado(s); número ausente nunca vira zero"
@@ -615,7 +624,25 @@
       });
     }
 
-    return { departments, summaryLines: summaryLines.slice(0, 5), readAt: now };
+    // Contagens derivadas das próprias linhas exibidas: o número do
+    // cabeçalho é, por construção, o número de linhas abaixo dele.
+    const allAgents = departments.flatMap(department => department.agents);
+    const counts = {
+      departments: departments.length,
+      agents: allAgents.length,
+      blockedAgents: allAgents.filter(item => item.state === "blocked").length,
+      offlineAgents: allAgents.filter(item => item.state === "offline").length,
+      unverifiedAgents: allAgents.filter(item => item.state === "unverified").length,
+      // Bloqueio = item aguardando desbloqueio (dependência externa com
+      // dono/pacote). Agente bloqueado = quem não roda por causa dele.
+      // São contagens diferentes de propósito: um bloqueio pode travar
+      // vários agentes, e um agente pode esperar vários bloqueios.
+      unlockItems: departments.reduce((sum, department) =>
+        sum + (department.unlock ? department.unlock.length : 0), 0),
+      departmentsWithUnlock: departments.filter(department =>
+        department.unlock && department.unlock.length).length
+    };
+    return { departments, summaryLines: summaryLines.slice(0, 5), readAt: now, counts };
   }
 
   // ---- Lote 4: rotinas reais derivadas, sem SQL novo ----

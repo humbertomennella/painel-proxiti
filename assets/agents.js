@@ -42,7 +42,7 @@
   }
 
   // ---- Fila única de decisões ----
-  function renderDecisions(derived, tableItems, tableState) {
+  function renderDecisions(derived, tableItems, tableState, counts) {
     const host = el("agents-decisions");
     host.replaceChildren();
     const note = el("agents-decisions-note");
@@ -60,6 +60,15 @@
         "que já existem (rascunho no chamado, proposta em rascunho, pagamento " +
         "declarado); a ação leva à tela de origem e nenhuma aprovação é " +
         "registrada aqui enquanto a fila registrada não for lida.";
+    }
+    if (counts) {
+      note.textContent += " Fila única: " + items.length +
+        " decisão(ões) aguardando você aqui · " + counts.unlockItems +
+        " bloqueio(s) aguardando desbloqueio em " + counts.departmentsWithUnlock +
+        " departamento(s) (caixas \u201cAguardando desbloqueio\u201d abaixo, com dono/pacote) · " +
+        counts.blockedAgents + " agente(s) bloqueado(s) de " + counts.agents +
+        ". Bloqueio é a dependência externa; agente bloqueado é quem não roda por causa dela — " +
+        "um bloqueio pode travar vários agentes, por isso os números diferem.";
     }
     if (!items.length) {
       host.append(make("p", tableState === "ok"
@@ -378,15 +387,24 @@
       summary.append(item);
     }
     renderAlerts(extra.alerts);
-    renderDecisions(extra.derived, extra.tableItems, extra.decisionsState);
+    renderDecisions(extra.derived, extra.tableItems, extra.decisionsState, result.counts);
     renderRoutines(extra.routines);
     const settings = renderControl(extra.settings, extra.settingsState);
     renderHistory(extra.activity, extra.activityState);
+    const countsLine = el("agents-counts-line");
+    if (countsLine && result.counts) countsLine.textContent =
+      "Departamentos: " + result.counts.departments + " (" + result.counts.departments +
+      " linhas abaixo) · Agentes: " + result.counts.agents +
+      " · bloqueados: " + result.counts.blockedAgents +
+      " · offline/piloto: " + result.counts.offlineAgents +
+      " · não verificados: " + result.counts.unverifiedAgents +
+      " · bloqueios aguardando desbloqueio: " + result.counts.unlockItems + " item(ns).";
     const host = el("agents-departments");
     host.replaceChildren();
     for (const department of result.departments) {
       const card = make("section", "", "agents-department");
       card.setAttribute("aria-label", department.title);
+      card.dataset.department = department.key;
       const head = make("div", "", "agents-department-head");
       const titles = make("div");
       titles.append(make("h3", department.title), make("p", department.subtitle, "ops-muted"));
@@ -413,7 +431,7 @@
         row.append(top, make("p", item.does, "agents-does"),
           make("p", item.pending, "agents-pending"),
           make("p", item.lastActivity, "agents-last"),
-          make("p", "Heartbeat: próxima execução " + item.heartbeat.next +
+          make("p", "Heartbeat: próxima verificação " + item.heartbeat.next +
             " · " + item.heartbeat.error + ".", "agents-heartbeat"),
           make("p", item.lock, "agents-lock"));
         if (item.note) row.append(make("p", item.note, "agents-note"));

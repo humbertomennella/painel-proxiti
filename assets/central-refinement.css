@@ -217,3 +217,23 @@ html[data-theme] body.workspace-mode #profile-section>.profile-page-head{
  html[data-theme] body.workspace-mode .ops-view{min-width:0}
  html[data-theme] body.workspace-mode :is(img,table,pre){max-width:100%}
 }
+
+/* Lote B visual estreito: sidebar contida sem cobrir a operação e
+   hero/título sem repetir altura nas áreas em tela pequena. A gaveta
+   mobile fecha ao navegar (layout.js closeMobile) e pelo scrim; aqui
+   ela fica contida e o conteúdo continua operável ao lado/fora dela. */
+@media(max-width:930px){
+ html[data-theme] body.workspace-mode .app-sidebar{width:min(78vw,260px);max-width:260px}
+ html[data-theme] body.workspace-mode .panel.mobile-side-open .app-sidebar{width:min(78vw,260px)}
+}
+@media(max-width:767px){
+ html[data-theme] body.workspace-mode .app-sidebar{width:min(78vw,260px)}
+ html[data-theme] body.workspace-mode .panel:not(.sidebar-collapsed) .app-sidebar{width:min(78vw,260px)}
+ html[data-theme] body.workspace-mode .central-page-hero,
+ html[data-theme] body.workspace-mode #ops-training .academy-learning-hero{
+  min-height:0;padding:16px 18px;margin-bottom:12px}
+ html[data-theme] body.workspace-mode .central-page-hero-media{display:none}
+ html[data-theme] body.workspace-mode .central-page-hero-copy h2{font-size:clamp(24px,6vw,30px)}
+ html[data-theme] body.workspace-mode .central-page-hero-copy p{margin-bottom:0}
+ html[data-theme] body.workspace-mode #overview-home .overview-banner{min-height:0;padding:18px}
+}
