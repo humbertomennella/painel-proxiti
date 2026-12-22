@@ -1,13 +1,20 @@
 (() => {
   "use strict";
-  // Sala de agentes (lote 2): leitura derivada, sem SQL novo e sem gravar
-  // nada. Admin-only na navegação e aqui; a trava real continua sendo o RLS.
+  // Sala de agentes (lote 3): departamentos derivados (lote 2) + fila única
+  // de decisões, histórico e controle real atrás das tabelas agent_*.
+  // Sem as tabelas, a fila mostra itens derivados reais com ação para a
+  // tela de origem, o histórico declara que ainda não começou e os
+  // interruptores ficam desabilitados com o motivo — nada finge funcionar.
+  // Com as tabelas, decidir e ligar/desligar gravam via RPC admin-only e
+  // nada externo é enviado: aprovar registra a aprovação; o envio continua
+  // manual, item a item, na tela de origem.
   const el = id => document.getElementById(id);
   const root = el("ops-agents");
   const model = window.PROXITI_AGENTS_MODEL;
   if (!root || !model) return;
   let epoch = 0;
   let loading = false;
+  let acting = false;
 
   const session = () => window.PROXITI_ACTIVE_SESSION;
   const isAdmin = () => session()?.profile?.role === "administrator" &&
@@ -18,11 +25,227 @@
     if (cls) node.className = cls;
     return node;
   };
-  const read = promise => Promise.resolve(promise)
-    .then(result => result.error ? null : result.data)
-    .catch(() => null);
+  const probe = promise => Promise.resolve(promise)
+    .then(result => result.error
+      ? { data: null, state: model.classifyBackendError(result.error) }
+      : { data: result.data, state: "ok" })
+    .catch(() => ({ data: null, state: "error" }));
+  const stamp = ms => ms === null || ms === undefined ? "" :
+    new Date(ms).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+  const agentName = key =>
+    model.catalog().find(item => item.key === key)?.name || key;
 
-  function render(result, statusText) {
+  function feedback(text) {
+    el("agents-action-feedback").textContent = text;
+  }
+
+  // ---- Fila única de decisões ----
+  function renderDecisions(derived, tableItems, tableState) {
+    const host = el("agents-decisions");
+    host.replaceChildren();
+    const note = el("agents-decisions-note");
+    const items = [...(tableItems || []), ...derived];
+    if (tableState === "missing") {
+      note.textContent = "Itens derivados dos dados que já existem (rascunho no chamado, " +
+        "proposta em rascunho, pagamento declarado). A ação leva à tela de origem: " +
+        "nenhuma aprovação é registrada aqui enquanto o pacote SQL não for aplicado.";
+    } else if (tableState === "error") {
+      note.textContent = "Não foi possível ler a fila registrada agora; abaixo, só os itens derivados.";
+    } else {
+      note.textContent = "Aprovar registra sua aprovação e o histórico; nada é enviado " +
+        "automaticamente. O envio continua seu, item a item, na tela de origem.";
+    }
+    if (!items.length) {
+      host.append(make("p",
+        "Fila vazia: nenhum rascunho, proposta em rascunho ou pagamento declarado aguardando você.",
+        "agents-empty"));
+      return;
+    }
+    for (const item of items) {
+      const card = make("article", "", "agents-decision");
+      const top = make("div", "", "agents-decision-top");
+      top.append(make("strong", item.title),
+        make("span", item.kindLabel, "agents-chip agents-kind"));
+      card.append(top);
+      const meta = [agentName(item.agentKey),
+        item.origin === "derived" ? "derivado · decisão ainda não registrada" : "registrado na fila",
+        item.at ? stamp(item.at) : "",
+        item.ageDays > 0 ? "há " + item.ageDays + " dia(s)" : ""]
+        .filter(Boolean).join(" · ");
+      card.append(make("p", meta, "agents-last"));
+      if (item.detail) card.append(make("p", item.detail, "agents-does"));
+      if (item.text) card.append(make("blockquote", item.text, "agents-decision-text"));
+      for (const flag of item.flags || [])
+        card.append(make("p", "Guardião de honestidade: " + flag + ".", "agents-flag"));
+      const actions = make("div", "", "agents-actions");
+      if (item.origin === "table") {
+        const approve = make("button", "Aprovar", "primary");
+        approve.type = "button";
+        approve.addEventListener("click", () => void decide(item, "approve", null));
+        const edit = make("button", "Editar e aprovar", "secondary");
+        edit.type = "button";
+        const discard = make("button", "Descartar", "secondary");
+        discard.type = "button";
+        const editor = make("div", "", "agents-editor");
+        editor.hidden = true;
+        const area = make("textarea", "", "agents-editor-text");
+        area.value = item.text || "";
+        area.rows = 5;
+        area.setAttribute("aria-label", "Texto editado da decisão");
+        const saveEdit = make("button", "Salvar edição e aprovar", "primary");
+        saveEdit.type = "button";
+        saveEdit.addEventListener("click", () => {
+          if (!area.value.trim()) { feedback("A edição não pode ficar vazia."); return; }
+          void decide(item, "edit", area.value.trim());
+        });
+        editor.append(area, saveEdit);
+        edit.addEventListener("click", () => { editor.hidden = !editor.hidden; });
+        discard.addEventListener("click", () => {
+          if (discard.dataset.confirm !== "1") {
+            discard.dataset.confirm = "1";
+            discard.textContent = "Confirmar descarte";
+            return;
+          }
+          void decide(item, "discard", null);
+        });
+        actions.append(approve, edit, discard);
+        card.append(actions, editor);
+      } else if (item.view) {
+        const open = make("button", "Abrir na tela de origem", "primary");
+        open.type = "button";
+        open.addEventListener("click", () => window.PROXITI_OPEN_VIEW?.(item.view));
+        actions.append(open);
+        card.append(actions);
+      }
+      if (item.origin === "table" && item.view) {
+        const open = make("button", "Ver origem", "secondary");
+        open.type = "button";
+        open.addEventListener("click", () => window.PROXITI_OPEN_VIEW?.(item.view));
+        actions.append(open);
+      }
+      host.append(card);
+    }
+  }
+
+  async function decide(item, action, editedText) {
+    if (!isAdmin() || acting) return;
+    acting = true;
+    feedback("Registrando decisão…");
+    try {
+      const { error } = await session().client.rpc("proxiti_agent_decide", {
+        p_decision_id: item.id, p_action: action, p_edited_text: editedText
+      });
+      if (error) throw error;
+      feedback(action === "discard"
+        ? "Item descartado e registrado no histórico. Nada foi enviado."
+        : "Aprovação registrada no histórico. Nada foi enviado: conclua o envio na tela de origem.");
+      await load();
+    } catch {
+      feedback("Não foi possível registrar a decisão agora. Nada foi alterado; tente atualizar a leitura.");
+    } finally {
+      acting = false;
+    }
+  }
+
+  // ---- Controle real: pausa geral + liga/desliga por agente ----
+  function renderControl(settings, settingsState) {
+    const host = el("agents-control");
+    host.replaceChildren();
+    const available = settingsState === "ok" && settings;
+    const paused = available && settings.globalPaused;
+    const top = make("div", "", "agents-control-top");
+    const label = make("div");
+    label.append(make("strong", paused ? "Todos os agentes pausados" : "Pausa geral"),
+      make("p", available
+        ? (paused
+          ? "Nenhuma rotina que consulta o controle pode agir até você retomar."
+          : "Pausar bloqueia toda rotina que consulta o controle, sem apagar fila nem histórico.")
+        : "Aguardando pacote SQL: sem a tabela agent_settings, nenhum interruptor é exibido como funcional.",
+        "agents-does"));
+    const button = make("button",
+      paused ? "Retomar agentes" : "Pausar todos os agentes",
+      paused ? "primary" : "secondary");
+    button.type = "button";
+    button.disabled = !available;
+    if (!available) button.title = "Aguardando pacote SQL";
+    button.addEventListener("click", () => void setEnabled("__all__", paused));
+    top.append(label, button);
+    host.append(top);
+    return available ? settings : null;
+  }
+
+  async function setEnabled(agentKey, enabled) {
+    if (!isAdmin() || acting) return;
+    acting = true;
+    feedback(agentKey === "__all__"
+      ? (enabled ? "Retomando agentes…" : "Pausando todos os agentes…")
+      : "Atualizando controle do agente…");
+    try {
+      const { error } = await session().client.rpc("proxiti_agent_set_enabled", {
+        p_agent_key: agentKey, p_enabled: enabled,
+        p_reason: enabled ? null : "Desligado pelo Humberto na sala de controle"
+      });
+      if (error) throw error;
+      feedback("Controle atualizado e registrado no histórico.");
+      await load();
+    } catch {
+      feedback("Não foi possível atualizar o controle agora. O estado exibido continua sendo o último lido.");
+      await load();
+    } finally {
+      acting = false;
+    }
+  }
+
+  function agentToggle(item, settings) {
+    const wrap = make("label", "", "agents-toggle");
+    const input = make("input");
+    input.type = "checkbox";
+    const known = settings && settings.byKey[item.key];
+    input.checked = known ? known.enabled : false;
+    input.disabled = !settings || !known;
+    input.setAttribute("aria-label", "Permitir rotinas do agente " + item.name);
+    input.addEventListener("change", () => void setEnabled(item.key, input.checked));
+    const text = make("span", !settings
+      ? "Liga/desliga aguardando pacote SQL"
+      : !known ? "Sem linha de controle para este agente"
+      : known.enabled ? "Permitido trabalhar" : "Desligado por você");
+    wrap.append(input, text);
+    return wrap;
+  }
+
+  // ---- Histórico de atividade ----
+  function renderHistory(activity, activityState) {
+    const host = el("agents-history");
+    host.replaceChildren();
+    if (activityState === "missing") {
+      host.append(make("p",
+        "O histórico começa quando o pacote SQL for aplicado. " +
+        "Nenhuma atividade é inventada antes disso.", "agents-empty"));
+      return;
+    }
+    if (activityState === "error" || !activity) {
+      host.append(make("p", "Não foi possível ler o histórico agora.", "agents-empty"));
+      return;
+    }
+    if (!activity.length) {
+      host.append(make("p",
+        "Histórico ligado e ainda vazio: nenhuma ação de agente registrada até aqui.",
+        "agents-empty"));
+      return;
+    }
+    const list = make("ul", "", "agents-history-list");
+    for (const entry of activity) {
+      const row = make("li", "", "agents-history-row");
+      row.append(make("span", stamp(entry.at), "agents-last"),
+        make("span", agentName(entry.agentKey), "agents-history-agent"),
+        make("span", entry.summary, "agents-history-summary"));
+      list.append(row);
+    }
+    host.append(list);
+  }
+
+  // ---- Departamentos (lote 2) com interruptor real quando houver tabela ----
+  function render(result, statusText, extra) {
     el("agents-status").textContent = statusText;
     const summary = el("agents-summary");
     summary.replaceChildren();
@@ -35,6 +258,9 @@
       item.append(button);
       summary.append(item);
     }
+    renderDecisions(extra.derived, extra.tableItems, extra.decisionsState);
+    const settings = renderControl(extra.settings, extra.settingsState);
+    renderHistory(extra.activity, extra.activityState);
     const host = el("agents-departments");
     host.replaceChildren();
     for (const department of result.departments) {
@@ -58,6 +284,7 @@
           make("p", item.lastActivity, "agents-last"),
           make("p", item.lock, "agents-lock"));
         if (item.note) row.append(make("p", item.note, "agents-note"));
+        row.append(agentToggle(item, settings));
         list.append(row);
       }
       card.append(list);
@@ -65,8 +292,13 @@
     }
   }
 
+  const idleExtra = state => ({
+    derived: [], tableItems: null, decisionsState: state,
+    settings: null, settingsState: state, activity: null, activityState: state
+  });
+
   function renderIdle(statusText) {
-    render(model.derive({ now: Date.now() }), statusText);
+    render(model.derive({ now: Date.now() }), statusText, idleExtra("missing"));
   }
 
   async function load() {
@@ -81,29 +313,38 @@
     const valid = () => current === epoch && isAdmin() &&
       session().client === client && session().user.id === uid;
     el("agents-refresh").disabled = true;
-    el("agents-status").textContent = "Lendo chamados, propostas e registros acessíveis…";
+    el("agents-status").textContent = "Lendo chamados, propostas, fila e controle…";
     try {
-      const [tickets, quotes, summary, appointments, reports, tasks, declaredRows, evidenceRows] =
+      const [tickets, quotes, summary, appointments, reports, tasks, declaredRows, evidenceRows,
+        settingsProbe, decisionsProbe, activityProbe] =
         await Promise.all([
-          read(client.from("support_tickets")
-            .select("id,reference,subject,status,created_at,updated_at,muse_escalate,muse_triaged_at,muse_draft")
+          probe(client.from("support_tickets")
+            .select("id,reference,subject,status,created_at,updated_at,muse_escalate,muse_urgency,muse_triaged_at,muse_draft")
             .order("created_at", { ascending: false }).limit(100)),
-          read(client.from("commercial_quotes")
+          probe(client.from("commercial_quotes")
             .select("id,reference,ticket_id,status,valid_until,created_at")
             .order("created_at", { ascending: false }).limit(100)),
-          read(client.rpc("proxiti_commercial_summary")),
-          read(client.from("ticket_appointments")
+          probe(client.rpc("proxiti_commercial_summary")),
+          probe(client.from("ticket_appointments")
             .select("id,status,starts_at").order("starts_at", { ascending: true }).limit(100)),
-          read(client.from("ticket_reports")
+          probe(client.from("ticket_reports")
             .select("id,finalized,created_at").order("created_at", { ascending: false }).limit(100)),
-          read(client.from("ticket_tasks")
+          probe(client.from("ticket_tasks")
             .select("id,state,updated_at").order("updated_at", { ascending: false }).limit(500)),
-          read(client.from("support_messages")
-            .select("id,created_at").ilike("body", "%[pagamento-declarado:%")
+          probe(client.from("support_messages")
+            .select("id,ticket_id,created_at").ilike("body", "%[pagamento-declarado:%")
             .order("created_at", { ascending: false }).limit(100)),
-          read(client.from("support_messages")
+          probe(client.from("support_messages")
             .select("id,created_at").ilike("body", "%[evidencia:%")
-            .order("created_at", { ascending: false }).limit(100))
+            .order("created_at", { ascending: false }).limit(100)),
+          probe(client.from("agent_settings")
+            .select("agent_key,enabled,paused_reason,updated_at").limit(100)),
+          probe(client.from("agent_decisions")
+            .select("id,agent_key,kind,title,payload,source_type,source_id,status,created_at")
+            .eq("status", "pending").order("created_at", { ascending: true }).limit(100)),
+          probe(client.from("agent_activity")
+            .select("id,agent_key,action,summary,created_at")
+            .order("id", { ascending: false }).limit(50))
         ]);
       if (!valid()) return;
       const marker = rows => Array.isArray(rows)
@@ -112,18 +353,34 @@
         ["chamados", tickets], ["propostas", quotes], ["resumo comercial", summary],
         ["agenda", appointments], ["relatórios", reports], ["etapas", tasks],
         ["pagamentos declarados", declaredRows], ["evidências", evidenceRows]
-      ].filter(([, value]) => value === null).map(([name]) => name);
+      ].filter(([, value]) => value.data === null).map(([name]) => name);
       const now = Date.now();
+      const backendMissing = [settingsProbe, decisionsProbe, activityProbe]
+        .some(item => item.state === "missing");
       render(model.derive({
-        now, tickets, quotes, summary, appointments, reports, tasks,
-        declaredPayments: marker(declaredRows), evidence: marker(evidenceRows)
-      }), "Leitura derivada às " +
+        now, tickets: tickets.data, quotes: quotes.data, summary: summary.data,
+        appointments: appointments.data, reports: reports.data, tasks: tasks.data,
+        declaredPayments: marker(declaredRows.data), evidence: marker(evidenceRows.data)
+      }), "Leitura às " +
         new Date(now).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) +
         " · até 100 chamados e 100 propostas acessíveis." +
+        (backendMissing
+          ? " Backend de agentes ainda não aplicado: fila derivada, histórico por começar e controles desabilitados."
+          : "") +
         (failed.length
           ? " Fontes indisponíveis nesta leitura (marcadas como não verificadas): " +
             failed.join(", ") + "."
-          : ""));
+          : ""), {
+        derived: model.deriveDecisions({
+          now, tickets: tickets.data, quotes: quotes.data, declaredRows: declaredRows.data
+        }),
+        tableItems: model.normalizeDecisions(decisionsProbe.data),
+        decisionsState: decisionsProbe.state,
+        settings: model.normalizeSettings(settingsProbe.data),
+        settingsState: settingsProbe.state,
+        activity: model.normalizeActivity(activityProbe.data),
+        activityState: activityProbe.state
+      });
     } finally {
       if (current === epoch) {
         loading = false;
@@ -147,6 +404,7 @@
   document.addEventListener("proxiti-session-ended", () => {
     epoch++; loading = false;
     el("agents-refresh").disabled = true;
+    feedback("");
     renderIdle("Sessão encerrada. Nenhum dado de agente permanece nesta tela.");
   });
   el("agents-refresh").disabled = true;

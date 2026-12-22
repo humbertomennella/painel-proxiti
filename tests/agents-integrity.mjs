@@ -8,13 +8,14 @@ const modelJs = get("assets/agents-model.js");
 const js = get("assets/agents.js");
 const css = get("assets/agents.css");
 const operations = get("assets/operations.js");
+const sql = get("supabase/agents_control_v1.sql");
 
 // Sintaxe, carregamento e CSS equilibrado com layout móvel.
 new Script(modelJs, { filename: "assets/agents-model.js" });
 new Script(js, { filename: "assets/agents.js" });
-assert(html.includes('src="./assets/agents-model.js?v=20261222-1"'), "Modelo de agentes não carregado");
-assert(html.includes('src="./assets/agents.js?v=20261222-1"'), "Sala de agentes não carregada");
-assert(html.includes('href="./assets/agents.css?v=20261222-1"'), "Estilos de agentes não carregados");
+assert(html.includes('src="./assets/agents-model.js?v=20261222-2"'), "Modelo de agentes não carregado");
+assert(html.includes('src="./assets/agents.js?v=20261222-2"'), "Sala de agentes não carregada");
+assert(html.includes('href="./assets/agents.css?v=20261222-2"'), "Estilos de agentes não carregados");
 for (const path of ["assets/agents-model.js", "assets/agents.js", "assets/agents.css"])
   assert(existsSync(new URL("../" + path, import.meta.url)), path + " ausente");
 assert.equal((css.match(/{/g) || []).length, (css.match(/}/g) || []).length, "CSS de agentes desbalanceado");
@@ -40,9 +41,22 @@ for (const id of [...js.matchAll(/\bel\(["']([^"']+)["']\s*\)/g)].map(x => x[1])
 
 // Sem interruptor falso, sem Quadro A como verdade, sem segredo nem rede solta.
 const view = html.slice(html.indexOf('id="ops-agents"'), html.indexOf('id="ops-users"'));
-assert(!view.includes('type="checkbox"'), "Lote 2 não pode ter interruptor liga/desliga");
-assert(view.includes("chegam no lote 3"), "Nota honesta do lote 3 ausente");
 assert(view.includes("nenhum interruptor finge pausar agente"), "Sala deve declarar que não finge pausa");
+assert(view.includes('id="agents-decisions"') && view.includes('id="agents-control"') &&
+  view.includes('id="agents-history"'), "Fila, controle e histórico ausentes na sala");
+assert(view.includes("Nada externo é enviado sem a sua aprovação em cada item"),
+  "Sala deve declarar aprovação item a item");
+assert(js.includes("input.disabled = !settings || !known"),
+  "Interruptor sem tabela deve nascer desabilitado, nunca fingir pausa");
+assert(js.includes("Aguardando pacote SQL"), "Motivo do controle desabilitado ausente");
+assert(js.includes("histórico começa quando o pacote SQL for aplicado"),
+  "Histórico sem tabela deve declarar que ainda não começou");
+assert(js.includes('rpc("proxiti_agent_decide"') && js.includes('rpc("proxiti_agent_set_enabled"'),
+  "Decidir e controlar devem gravar via RPC");
+assert(!/from\("agent_(settings|decisions|activity)"\)\s*\.(insert|update|delete|upsert)/.test(js),
+  "Cliente não pode escrever direto nas tabelas de agente");
+assert(js.includes("nada é enviado") || js.includes("Nada foi enviado"),
+  "Aprovar deve declarar que nada é enviado automaticamente");
 assert(!js.includes("localStorage") && !modelJs.includes("localStorage"),
   "Sala de agentes não pode ler localStorage (Quadro A)");
 assert(!/(?:fetch|XMLHttpRequest|sendBeacon)\s*\(/.test(js), "Sala não pode fazer rede fora do Supabase");
@@ -145,4 +159,81 @@ assert.equal(busy.summaryLines.length, 5);
 assert(!JSON.stringify(busy).includes("Cliente Secreto"), "Sala vazou assunto/nome de cliente");
 assert(!JSON.stringify(busy).includes("rascunho\""), "Sala vazou texto de rascunho");
 
+// ---- Lote 3: fila derivada, guardião, normalizadores e SQL ----
+const { deriveDecisions, honestyFlags, classifyBackendError,
+  normalizeSettings, normalizeDecisions, normalizeActivity, catalog } =
+  sandbox.module.exports;
+const queue = deriveDecisions({
+  now,
+  tickets: [
+    { id: "t1", reference: 7, status: "in_progress", muse_escalate: true,
+      muse_urgency: "alta", muse_draft: "Podemos fazer uma sessão remota por R$ 500.",
+      created_at: "2026-12-20T09:00:00-03:00", updated_at: "2026-12-20T09:00:00-03:00" },
+    { id: "t2", reference: 8, status: "resolved", muse_draft: "rascunho de chamado fechado",
+      created_at: "2026-12-20T09:00:00-03:00", updated_at: "2026-12-20T09:00:00-03:00" }
+  ],
+  quotes: [{ id: "q9", reference: 3, status: "draft", created_at: "2026-12-21T09:00:00-03:00" },
+           { id: "q10", reference: 4, status: "issued", created_at: "2026-12-21T09:00:00-03:00" }],
+  declaredRows: [
+    { id: "m1", ticket_id: "t1", created_at: "2026-12-22T08:00:00-03:00" },
+    { id: "m2", ticket_id: "t1", created_at: "2026-12-22T07:00:00-03:00" }
+  ]
+});
+assert.equal(queue.map(item => item.kind).join(","), "reply_draft,payment_declared,proposal_draft",
+  "Fila derivada: escalonado primeiro, pagamento deduplicado, proposta em rascunho");
+assert(queue.every(item => item.origin === "derived" && item.view),
+  "Item derivado deve apontar para a tela de origem");
+assert(!JSON.stringify(queue).includes("sessão remota por"),
+  "Fila derivada não pode vazar texto do rascunho");
+assert(queue[0].flags.length >= 2, "Guardião deve sinalizar sessão e R$ 500 no rascunho");
+assert.equal(honestyFlags("Triagem assíncrona, Raio-X de R$ 149. Ninguém entra no seu computador.").length, 0,
+  "Guardião não pode barrar texto honesto da oferta vigente");
+assert(honestyFlags("Nossa equipe faz monitoramento 24h.").length >= 2);
+assert.equal(classifyBackendError({ code: "PGRST205", message: "Could not find the table" }), "missing");
+assert.equal(classifyBackendError({ code: "42501", message: "permission denied" }), "error");
+assert.equal(normalizeSettings(null), null);
+assert.equal(normalizeSettings([{ agent_key: "__all__", enabled: false },
+  { agent_key: "triador", enabled: true }]).globalPaused, true);
+const tableItems = normalizeDecisions([
+  { id: "d1", agent_key: "preparador-abordagem", kind: "outreach_draft", status: "pending",
+    title: "Abordagem preparada", payload: { text: "Olá, triagem gratuita assíncrona." },
+    source_type: "none", source_id: null, created_at: "2026-12-22T09:00:00-03:00" },
+  { id: "d2", agent_key: "rascunhista", kind: "reply_draft", status: "approved",
+    title: "Já decidida", payload: {}, source_type: "ticket", source_id: "t1",
+    created_at: "2026-12-22T09:00:00-03:00" }
+]);
+assert.equal(tableItems.length, 1, "Fila registrada só mostra pendente");
+assert.equal(tableItems[0].origin, "table");
+assert.equal(normalizeActivity(null), null);
+assert.equal(normalizeActivity([{ id: 2, agent_key: "triador", action: "x", summary: "b",
+  created_at: "2026-12-22T10:00:00-03:00" },
+  { id: 1, agent_key: "triador", action: "x", summary: "a",
+  created_at: "2026-12-22T09:00:00-03:00" }])[0].summary, "b", "Histórico do mais novo ao mais antigo");
+
+// SQL do lote 3: seed cobre exatamente o catálogo + pausa geral, RLS
+// admin-only, escrita só por RPC e histórico append-only.
+const seedKeys = [...sql.matchAll(/^\s+\('([a-z0-9_-]+)', '(?:geral|atendimento|entrega|comercial|marketing|financeiro|operacoes|qualidade|whatsapp)'/gm)]
+  .map(match => match[1]);
+assert.deepEqual([...seedKeys].sort(), ["__all__", ...catalog().map(item => item.key)].sort(),
+  "Seed do SQL deve cobrir pausa geral + 23 agentes do catálogo");
+for (const table of ["agent_settings", "agent_decisions", "agent_activity"]) {
+  assert(sql.includes("create table if not exists public." + table), table + " ausente no SQL");
+}
+assert(sql.includes("using (public.proxiti_is_admin())"), "RLS deve ser admin-only");
+assert(sql.includes("revoke all on public.%I from public, anon, authenticated"),
+  "SQL deve revogar acesso direto de anon/authenticated");
+assert(sql.includes("grant select on public.%I to authenticated"),
+  "Authenticated só pode ler (e a RLS filtra para admin)");
+assert(!/grant (insert|update|delete)/i.test(sql), "SQL não pode conceder escrita direta");
+assert(sql.includes("agent_activity_append_only"), "Histórico deve ser append-only por trigger");
+for (const rpc of ["proxiti_agent_decide", "proxiti_agent_set_enabled",
+                   "proxiti_agent_enqueue_decision", "proxiti_agent_log_activity",
+                   "proxiti_agent_may_act"])
+  assert(sql.includes("function public." + rpc), "RPC ausente no SQL: " + rpc);
+assert(sql.includes("to service_role"), "Insert de decisão/atividade deve ser service-role");
+assert(sql.includes("TESTE — IGNORAR"), "SQL deve criar item de teste marcado");
+assert(!/drop table if exists public\.(support_|commercial_|profiles)/.test(sql),
+  "Rollback não pode derrubar tabela existente");
+
+console.log("Agentes lote 3: fila derivada e registrada, guardião, controle real desabilitado sem SQL, histórico honesto e migração admin-only verificados.");
 console.log("Agentes lote 2: navegação admin-only, 8 departamentos, estados derivados, bloqueios exatos e resumo honesto verificados.");
