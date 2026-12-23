@@ -17,7 +17,7 @@ for (const [input, urgency, type, escalate] of checks) {
   assert.equal(result.type, type, input + ": tipo " + result.type);
   assert.equal(result.escalate, escalate, input + ": escalonamento inesperado");
   assert(result.summary.length > 0 && result.summary.length <= 1000, "Resumo fora do limite: " + input);
-  assert(result.summary.includes("Triagem Muse"), "Resumo sem identificação: " + input);
+  assert(result.summary.includes("Triagem do Assistente PROXITI"), "Resumo sem identificação: " + input);
   assert(!result.summary.includes("criptografou os arquivos da empresa"), "Resumo repete texto do cliente");
 }
 // Assunto + descrição combinados: o assunto pesa na triagem.
@@ -61,7 +61,7 @@ for (const [subject, description, expected] of autoCases) {
   assert.equal(auto.simple, expected, subject + ": auto " + auto.simple + " (" + auto.reason + ")");
   if (expected) {
     assert(auto.text && auto.text.length > 0 && auto.text.length <= 2000, subject + ": texto automático inválido");
-    assert(auto.text.includes("Muse"), subject + ": resposta sem identificação");
+    assert(auto.text.includes("Assistente PROXITI")&&!auto.text.includes("Muse"), subject + ": resposta sem identificação Assistente PROXITI");
     assert(auto.text.includes("responsável humano"), subject + ": resposta sem saída para humano");
     assert(!auto.text.includes("R$"), subject + ": resposta automática promete preço");
     assert(!/prazo de|em até \d+/.test(auto.text), subject + ": resposta automática promete prazo");

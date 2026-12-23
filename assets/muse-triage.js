@@ -6,7 +6,7 @@
    envio continua manual — EXCETO os chamados simples (autorizado por
    Humberto em 2026-12-06 20:32 -03), que recebem a primeira resposta
    automática da Muse na criação, marcada na conversa como
-   "Muse · PROXITI — resposta automática". Os demais ficam em rascunho.
+   "Assistente PROXITI — resposta automática". Os demais ficam em rascunho.
    O atendimento ao vivo pelo Muse (agente) acontece fora do navegador, como
    tarefa de triagem sobre a fila — ver docs/muse-integracao.md. */
 (() => {
@@ -50,7 +50,7 @@ function triage(input){
   }
   if(type.id==="comercial"){urgency="baixa";escalate=false;escalateReason="";}
   const questions=[...(QUESTIONS[type.id]||QUESTIONS.geral)];
-  const summary=["Triagem Muse · rascunho local, não confirmado.",
+  const summary=["Triagem do Assistente PROXITI · rascunho local, não confirmado.",
     "Urgência sugerida: "+urgency+".",
     "Tipo sugerido: "+type.label+".",
     signals.length>1?"Outros sinais: "+signals.slice(1).join("; ")+".":"",
@@ -82,10 +82,10 @@ if(typeof document!=="undefined"&&document.getElementById){
     section=document.createElement("section");
     section.id="muse-triage";section.className="ticket-diagnostic";
     section.setAttribute("aria-labelledby","muse-triage-title");
-    section.innerHTML='<div class="ticket-diagnostic-heading"><div><span class="ticket-diagnostic-eyebrow">APOIO AO TÉCNICO · PROCESSAMENTO LOCAL</span><h4 id="muse-triage-title">Triagem Muse</h4><p>Primeira triagem do chamado e rascunho de resposta para revisão. Chamados simples podem receber a primeira resposta automática na criação; os demais ficam em rascunho.</p></div><span class="ticket-diagnostic-badge">Rascunho · revisar antes de enviar</span></div>'
+    section.innerHTML='<div class="ticket-diagnostic-heading"><div><span class="ticket-diagnostic-eyebrow">APOIO AO TÉCNICO · PROCESSAMENTO LOCAL</span><h4 id="muse-triage-title">Triagem do Assistente PROXITI</h4><p>Primeira triagem do chamado e rascunho de resposta para revisão. Chamados simples podem receber a primeira resposta automática na criação; os demais ficam em rascunho.</p></div><span class="ticket-diagnostic-badge">Rascunho · revisar antes de enviar</span></div>'
       +'<div class="ticket-diagnostic-form"><button type="button" id="muse-triage-run" class="primary">Analisar chamado</button></div>'
       +'<p id="muse-triage-status" class="ticket-diagnostic-status" role="status" aria-live="polite">Abra um chamado e analise a triagem antes de responder.</p>'
-      +'<div id="muse-triage-results" class="ticket-diagnostic-results" aria-label="Resultado da triagem Muse"></div>'
+      +'<div id="muse-triage-results" class="ticket-diagnostic-results" aria-label="Resultado da triagem do Assistente PROXITI"></div>'
       +'<div class="ticket-diagnostic-footer"><button type="button" id="muse-triage-to-reply" class="secondary" disabled>Preparar resposta para revisão</button><button type="button" id="muse-triage-clear" class="secondary" disabled>Limpar</button></div>'
       +'<p class="ticket-diagnostic-disclaimer">Sugestão automática local, sem confirmação. Confirme escopo, backup e autorização antes de qualquer intervenção. Neste painel nada é enviado sozinho; a única resposta automática acontece na criação do chamado, só para os casos simples.</p>';
     $("ticket-diagnostic").append(section);

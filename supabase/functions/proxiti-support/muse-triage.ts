@@ -83,7 +83,7 @@ export function triageText(subject: string, description: string): MuseTriageResu
   }
   const questions = QUESTIONS[type.id] || QUESTIONS.geral;
   const summary = [
-    "Triagem Muse · rascunho, não confirmado.",
+    "Triagem do Assistente PROXITI · rascunho, não confirmado.",
     "Urgência sugerida: " + urgency + ".",
     "Tipo sugerido: " + type.label + ".",
     signals.length > 1 ? "Outros sinais: " + signals.slice(1).join("; ") + "." : "",
@@ -108,7 +108,7 @@ export function triageText(subject: string, description: string): MuseTriageResu
      infraestrutura, dados sensíveis (CPF, cartão, Pix);
    - texto com conteúdo suficiente e um só tema claro (vago ou com 3+
      sinais de tipos diferentes não é simples).
-   A resposta se identifica como automática (Muse/PROXITI), é em pt-BR,
+   A resposta se identifica como Assistente PROXITI, automática, é em pt-BR,
    sem jargão, só com passos reversíveis, e diz que o responsável humano
    revisa e pode assumir a qualquer momento. */
 
@@ -154,7 +154,7 @@ const AUTO_BACKUP_GUIDE: string[] = [
 ];
 
 const AUTO_FOOTER =
-  "\n\nSou a Muse, do atendimento PROXITI — esta é uma resposta automática " +
+  "\n\nSou o Assistente PROXITI, da equipe do Humberto — esta é uma resposta automática " +
   "para um caso simples. O responsável humano pela PROXITI revisa todos os " +
   "chamados; se preferir falar com ele, é só responder aqui — o retorno " +
   "humano é assíncrono, até o próximo dia útil. Ninguém entra no seu " +
