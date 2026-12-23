@@ -504,31 +504,43 @@ Deno.serve(async (req: Request) => {
       // sem quebrar a criação. A resposta nunca usa a RPC de resposta da
       // equipe (ela exige técnico autenticado) nem inventa preço/prazo.
       const auto = autoReplyFor(triage, subject, description);
-      if (auto.simple && auto.text && !await agentMayAct("respondedor")) {
-        // Simples, mas respondedor desligado/pausa geral (ou lote 3 ainda
-        // não aplicado): nada é enviado; fica o registro do bloqueio.
+      // Primeira mensagem SEMPRE (confirmação do Assistente PROXITI):
+      // simples/média = confirmação + passos reversíveis; alta =
+      // confirmação + escalação registrada para Humberto assumir
+      // assíncrono, sem prometer presencial/remoto. Interruptor do
+      // respondedor continua mandando: desligado = nada é enviado.
+      if (!await agentMayAct("respondedor")) {
         await logAgentActivity("respondedor", "auto_reply_blocked",
-          "Auto-resposta de simples bloqueada no chamado #" + ticket.reference +
-          ": respondedor desligado ou pausa geral.", ticket.id);
-      } else if (auto.simple && auto.text) {
+          "Primeira mensagem bloqueada no chamado #" + ticket.reference +
+          " (complexidade " + auto.complexity + "): respondedor desligado ou pausa geral.", ticket.id);
+      } else {
         try {
           const { error: autoError } = await admin.from("support_messages").insert({
-            ticket_id: ticket.id, sender_kind: "muse", body: auto.text,
+            ticket_id: ticket.id, sender_kind: "muse", body: auto.firstText,
           });
           if (!autoError) {
-            const { error: flagError } = await admin.from("support_tickets").update({
-              status: "waiting_customer", muse_auto_replied_at: new Date().toISOString(),
-              muse_auto_reply: auto.text, updated_at: new Date().toISOString(),
-            }).eq("id", ticket.id);
-            if (flagError) console.warn("PROXITI: resposta automática enviada, mas o registro no chamado falhou.", flagError.code || "unknown");
-            await logAgentActivity("respondedor", "auto_reply_sent",
-              "Auto-resposta de simples enviada no chamado #" + ticket.reference +
-              " (" + auto.reason + ").", ticket.id);
+            if (auto.action === "auto") {
+              const { error: flagError } = await admin.from("support_tickets").update({
+                status: "waiting_customer", muse_auto_replied_at: new Date().toISOString(),
+                muse_auto_reply: auto.firstText, updated_at: new Date().toISOString(),
+              }).eq("id", ticket.id);
+              if (flagError) console.warn("PROXITI: resposta automática enviada, mas o registro no chamado falhou.", flagError.code || "unknown");
+              await logAgentActivity("respondedor", "auto_reply_sent",
+                "Resposta automática (" + auto.complexity + ") enviada no chamado #" + ticket.reference +
+                " (" + auto.reason + ").", ticket.id);
+            } else {
+              await admin.from("support_tickets").update({
+                muse_escalate: true, updated_at: new Date().toISOString(),
+              }).eq("id", ticket.id);
+              await logAgentActivity("respondedor", "human_escalation_registered",
+                "Complexidade alta escalada para Humberto no chamado #" + ticket.reference +
+                " (" + auto.reason + "); confirmação enviada, sem solução automática.", ticket.id);
+            }
           } else {
-            console.warn("PROXITI: resposta automática não enviada (migração pendente?).", autoError.code || "unknown");
+            console.warn("PROXITI: primeira mensagem não enviada (migração pendente?).", autoError.code || "unknown");
           }
         } catch (error) {
-          console.warn("PROXITI: resposta automática indisponível (chamado preservado).",
+          console.warn("PROXITI: primeira mensagem indisponível (chamado preservado).",
             error instanceof Error ? error.name : "unknown");
         }
       }

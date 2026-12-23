@@ -112,10 +112,17 @@ export function triageText(subject: string, description: string): MuseTriageResu
    sem jargão, só com passos reversíveis, e diz que o responsável humano
    revisa e pode assumir a qualquer momento. */
 
+export type MuseComplexity = "simples" | "media" | "alta";
 export interface MuseAutoReply {
   simple: boolean;
   reason: string;
   text: string | null;
+  complexity: MuseComplexity;
+  action: "auto" | "human";
+  themes: string[];
+  /** Primeira mensagem sempre presente: confirmação + solução (simples/média)
+      ou confirmação + escalação honesta (alta). */
+  firstText: string;
 }
 
 const AUTO_BLOCKERS: string[] = [
@@ -140,7 +147,13 @@ const AUTO_BLOCKERS: string[] = [
   "acesso remoto", "teamviewer", "anydesk", "servidor", "migrar",
   "instalar", "instalacao", "rede da empresa", "trocar roteador",
   // Dados sensíveis.
-  "cpf", "cnpj", "cartao", "pix",
+  "cpf", "cnpj", "cartao", "pix", "minha senha e",
+  "codigo de verificacao e", "numero do cartao",
+  // Presencial/remoto: Humberto não atende presencial nem sessão remota;
+  // humano assume assíncrono e explica o caminho, nunca promete visita.
+  "presencial", "vem aqui", "vir aqui", "na minha casa", "na empresa",
+  "sessao remota", "entra no meu computador", "entrar no meu computador",
+  "controlar meu computador",
 ];
 
 const AUTO_ROUTINE: Record<string, string[]> = {
@@ -193,27 +206,54 @@ const AUTO_TEXTS: Record<string, string> = {
     AUTO_FOOTER,
 };
 
+const THEME_LABEL: Record<string,string> = {
+  backup:"backup", seguranca:"segurança", rede:"internet/Wi-Fi",
+  hardware:"equipamento", software:"computador/programas",
+  acesso:"acesso/conta", comercial:"valores/proposta", geral:"seu pedido",
+};
+function themeIds(triage:MuseTriageResult, text:string): MuseType[] {
+  const ids = TYPES.filter(r=>has(text,r.terms)).map(r=>r.id);
+  return ids.length?ids:[triage.type];
+}
+function confirmation(themes:string[]): string {
+  const list = themes.length>1 ? themes.slice(0,-1).join(", ")+" e "+themes[themes.length-1] : themes[0];
+  return "Olá! Recebemos seu chamado sobre "+list+". Sou o Assistente PROXITI, da equipe do Humberto — esta é uma mensagem automática, não sou humano. ";
+}
+const HUMAN_TEXT = (themes:string[]) => confirmation(themes) +
+  "Seu caso precisa de análise humana, então já registrei a escalação para o Humberto assumir de forma assíncrona por aqui e explicar o caminho. " +
+  "Não prometemos visita presencial nem sessão remota, e ninguém entra no seu computador. Nunca envie senha ou código. Se tiver print ou detalhe novo, pode mandar nesta conversa.";
+
 export function autoReplyFor(triage: MuseTriageResult, subject: string, description: string): MuseAutoReply {
-  const notSimple = (reason: string): MuseAutoReply => ({ simple: false, reason, text: null });
-  if (triage.escalate) return notSimple("escalonamento sinalizado");
-  if (triage.urgency === "critica" || triage.urgency === "alta")
-    return notSimple("urgência " + triage.urgency);
   const text = normalize([subject || "", description || ""].join("\n"));
-  if (text.trim().length < 25) return notSimple("texto vago demais para responder sozinha");
-  if (triage.signals.length >= 3) return notSimple("vários temas ao mesmo tempo");
-  if (has(text, AUTO_BLOCKERS)) return notSimple("tema fora da lista de simples");
-  if (triage.type === "backup") {
-    if (triage.urgency !== "baixa" || !has(text, AUTO_BACKUP_GUIDE))
-      return notSimple("backup fora da orientação básica");
-    return { simple: true, reason: "backup básico, urgência baixa", text: AUTO_TEXTS.backup };
-  }
-  if (triage.type !== "rede" && triage.type !== "software" && triage.type !== "acesso")
-    return notSimple("tipo " + triage.type + " fora da lista de simples");
-  if (triage.urgency === "media") {
-    const routine = AUTO_ROUTINE[triage.type] || [];
-    if (!has(text, routine)) return notSimple("urgência média sem rotina clara");
-  }
-  const reply = AUTO_TEXTS[triage.type];
-  if (!reply) return notSimple("sem texto automático para o tipo");
-  return { simple: true, reason: "simples: " + triage.type + ", urgência " + triage.urgency, text: reply };
+  const ids = themeIds(triage,text);
+  const themes = ids.map(id=>THEME_LABEL[id]||id);
+  const human = (reason:string): MuseAutoReply => ({ simple:false, reason, text:null,
+    complexity:"alta", action:"human", themes, firstText:HUMAN_TEXT(themes) });
+  if (triage.escalate) return human("escalonamento sinalizado");
+  if (triage.urgency === "critica" || triage.urgency === "alta") return human("complexidade alta: urgência "+triage.urgency);
+  if (text.trim().length < 25) return human("texto vago demais para responder sozinho");
+  if (has(text, AUTO_BLOCKERS)) return human("complexidade alta: tema fora da automação");
+  if (ids.length >= 3) return human("complexidade alta: três ou mais temas");
+  // Dois temas simples/médios com rotina clara: sequência curta (ex. wifi+backup).
+  const routineIds: MuseType[] = ["rede","software","acesso","backup","hardware"];
+  if (!ids.every(id=>routineIds.includes(id))) return human("complexidade alta: tipo fora da rotina");
+  if (ids.includes("backup") && !has(text, AUTO_BACKUP_GUIDE) && !has(text,["backup","copia de seguranca"]))
+    return human("backup fora da orientação básica");
+  if (ids.includes("hardware") && !has(text,["impressora","monitor","teclado","carregador","bateria"]))
+    return human("hardware sem rotina reversível clara");
+  const complexity: MuseComplexity = (ids.length===2 || triage.urgency==="media") ? "media" : "simples";
+  const steps: Record<string,string> = {
+    rede:"Wi-Fi: 1) desligue roteador e modem da tomada por 30 segundos e ligue de novo; 2) teste perto do roteador — se perto funciona e longe não, é cobertura; 3) deixe o roteador no alto e longe de paredes grossas e TV.",
+    software:"Computador/programas: 1) feche o que não está usando; 2) reinicie; 3) confira espaço livre em disco e atualização pendente do sistema.",
+    acesso:"Acesso: 1) use o link oficial “Esqueci a senha” do próprio serviço; 2) confira Caps Lock; 3) nunca compartilhe senha ou código, nem com a gente.",
+    backup:"Backup: 1) confirme se existe cópia recente em HD externo ou nuvem; 2) abra um arquivo da cópia para testar; 3) não apague o original antes de confirmar a cópia. Se arquivo sumiu ou a cópia falhou, responda aqui que o Humberto assume.",
+    hardware:"Equipamento: 1) confira cabo e tomada; 2) desligue e ligue de novo; 3) anote qualquer mensagem de erro exibida e mande aqui.",
+  };
+  const body = ids.map(id=>steps[id]).filter(Boolean).join(" ");
+  const firstText = confirmation(themes) +
+    (complexity==="media" ? "Vou tratar em sequência curta, só com passos reversíveis. " : "") +
+    body +
+    " Se não resolver, responda aqui contando o resultado que o Humberto revisa e assume de forma assíncrona. Ninguém entra no seu computador e nunca pedimos senha ou código.";
+  return { simple:true, reason:"complexidade "+complexity+": "+ids.join("+"), text:firstText,
+    complexity, action:"auto", themes, firstText };
 }

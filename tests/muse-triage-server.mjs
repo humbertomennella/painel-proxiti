@@ -62,7 +62,7 @@ for (const [subject, description, expected] of autoCases) {
   if (expected) {
     assert(auto.text && auto.text.length > 0 && auto.text.length <= 2000, subject + ": texto automático inválido");
     assert(auto.text.includes("Assistente PROXITI")&&!auto.text.includes("Muse"), subject + ": resposta sem identificação Assistente PROXITI");
-    assert(auto.text.includes("responsável humano"), subject + ": resposta sem saída para humano");
+    assert(auto.text.includes("Humberto"), subject + ": resposta sem saída para humano");
     assert(!auto.text.includes("R$"), subject + ": resposta automática promete preço");
     assert(!/prazo de|em até \d+/.test(auto.text), subject + ": resposta automática promete prazo");
   } else {
@@ -70,3 +70,23 @@ for (const [subject, description, expected] of autoCases) {
   }
 }
 console.log("PROXITI Muse: triagem do servidor validada.");
+// Regra 23/12/2026: simples+média responde; alta confirma e escala.
+const wifiBackup = autoReplyFor(triageText("Atendimento pelo chat","Ola estou com problemas no meu wifi e backup"),"Atendimento pelo chat","Ola estou com problemas no meu wifi e backup");
+assert.equal(wifiBackup.action,"auto","wifi+backup não foi automático: "+wifiBackup.reason);
+assert.equal(wifiBackup.complexity,"media","wifi+backup não foi média");
+assert(wifiBackup.firstText.includes("internet/Wi-Fi")&&wifiBackup.firstText.includes("backup"),"wifi+backup sem temas separados");
+assert(wifiBackup.firstText.includes("Assistente PROXITI")&&!wifiBackup.firstText.includes("Muse"),"wifi+backup identidade errada");
+for (const [subj,desc] of [
+  ["Preciso de atendimento presencial","Vocês podem vir aqui em casa resolver meu wifi?"],
+  ["Quero sessão remota","Entra no meu computador para arrumar o wifi caindo"],
+  ["Perdi arquivos","Meus arquivos sumiram e o backup falhou, preciso recuperar"],
+  ["Quanto custa","Quanto custa arrumar meu wifi que está caindo?"],
+]) {
+  const a=autoReplyFor(triageText(subj,desc),subj,desc);
+  assert.equal(a.action,"human",subj+": devia escalar");
+  assert.equal(a.complexity,"alta",subj+": devia ser alta");
+  assert(a.firstText.includes("Assistente PROXITI")&&a.firstText.includes("Humberto"),subj+": confirmação/escalação ausente");
+  assert(!a.firstText.includes("Muse"),subj+": identidade Muse vazou");
+  assert(a.firstText.includes("Não prometemos visita presencial nem sessão remota"),subj+": promessa presencial não negada");
+}
+console.log("PROXITI: complexidade simples/média/alta validada.");
