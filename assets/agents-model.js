@@ -258,7 +258,7 @@
         agents: [
           agent("analista-evidencias", "Analista de evidências",
             "Lê as evidências guiadas que o cliente envia pelo portal.",
-            "blocked",
+            evidenceCount === null ? "unverified" : evidenceCount ? "working" : "ready",
             evidenceCount === null
               ? "Marcadores de evidência não verificados nesta leitura."
               : evidenceCount
@@ -267,7 +267,7 @@
                 : "Nenhum marcador de evidência nas mensagens acessíveis.",
             evidence ? time(evidence.latestAt) : null,
             "Trava: nunca pede senha, código ou documento sensível.",
-            "Aguardando desbloqueio: o bucket privado ticket-evidence não existe (sonda 22/12: NoSuchBucket); a evidência do cliente ainda não mora no chamado e vai pelo WhatsApp. Dono: GPT (pacote etapa6-anexos.md/.sql, roteiro item 3); Humberto não precisa fazer nada se proxiti_is_admin() conferir."),
+            "Bucket privado ticket-evidence aplicado em 23/12/2026, anexo provado ponta a ponta para o dono; pendentes declaradas: leitura por segunda conta e URL expirada."),
           agent("montador", "Montador de mini-mapa/relatório",
             "Monta a estrutura do mini-mapa/relatório a partir do chamado para sua assinatura.",
             !reports || !tickets ? "unverified" : miniMapPending.length ? "working" : "ready",
@@ -544,9 +544,7 @@
       atendimento: [
         { item: "Fila Muse lendo e depositando rascunho (sonda 22/12: 401, segredo divergente)", owner: "Humberto cola o segredo novo nos dois campos seguros; GPT aplica agentes-lote5-fila-MUSE.md (roteiro item 2)" }
       ],
-      entrega: [
-        { item: "Bucket privado ticket-evidence + RLS (evidência do cliente no chamado; sonda 22/12: NoSuchBucket)", owner: "GPT aplica etapa6-anexos.md/.sql (roteiro item 3)" }
-      ],
+      entrega: [],
       comercial: [
         { item: "Lembrete/follow-up fora da dashboard por e-mail", owner: "Humberto cria a conta do provedor + DNS (roteiro item 5); GPT configura etapa4-notificacoes (roteiro item 6)" }
       ],
