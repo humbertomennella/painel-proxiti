@@ -101,6 +101,12 @@
         ". Bloqueio é a dependência externa; agente bloqueado é quem não roda por causa dela — " +
         "um bloqueio pode travar vários agentes, por isso os números diferem.";
     }
+    const summary = el("agents-decisions-summary");
+    if (summary) summary.textContent = items.length +
+      " decisão(ões) aguardando você" +
+      (counts ? " · " + counts.unlockItems + " bloqueio(s) em " +
+        counts.departmentsWithUnlock + " setor(es)" : "") +
+      " — como esta fila funciona";
     if (!items.length) {
       host.append(make("p", tableState === "ok"
         ? "Fila vazia (verificado nesta leitura): nenhum rascunho, proposta em rascunho ou pagamento declarado aguardando você."
@@ -459,9 +465,9 @@
         "vencendo ou falhado nesta leitura.", "agents-empty"));
       return;
     }
-    const list = make("ul", "", "agents-routine-lines");
+    const list = make("ul", "", "agents-alerts-grid");
     for (const alert of alerts) {
-      const row = make("li", "", "agents-routine-line agents-sev-" + alert.severity);
+      const row = make("li", "", "agents-alert-card agents-sev-" + alert.severity);
       if (alert.view) {
         const button = make("button", alert.text, "agents-routine-link");
         button.type = "button";
@@ -482,7 +488,7 @@
     const summary = el("agents-summary");
     summary.replaceChildren();
     for (const line of result.summaryLines) {
-      const item = make("li");
+      const item = make("li", "", "agents-summary-item");
       const button = make("button", line.text, "agents-summary-line");
       button.type = "button";
       button.title = "Abrir a tela de origem";
@@ -591,7 +597,7 @@
       }
       const list = make("div", "", "agents-list");
       for (const item of department.agents) {
-        const row = make("article", "", "agents-agent");
+        const row = make("article", "", "agents-agent" + (item.key === department.leaderKey ? " agents-agent-leader" : ""));
         const top = make("div", "", "agents-agent-top");
         top.append(make("strong", item.name + (item.key === department.leaderKey ? " · líder do setor" : " · especialista")),
           make("span", item.stateLabel, "agents-chip agents-state-" + item.state));
