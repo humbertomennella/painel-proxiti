@@ -24,11 +24,11 @@ assert(!edge.includes("proxiti_staff_reply"), "Edge Function não deve usar prox
 // `create`, nunca na ação muse-queue. A fila continua draft-only.
 const queueBlock = edge.slice(edge.indexOf('action === "muse-queue"'), edge.indexOf('action === "customer_register"'));
 assert(!queueBlock.includes('sender_kind: "muse"'), "muse-queue não pode enviar resposta automática");
-assert(edge.includes("autoReplyFor(triageText(subject, content), subject, content)"), "Assistente não avalia complexidade da mensagem");
+assert(edge.includes("conversationReplyFor(subject, history)"), "Assistente não usa o histórico gravado da conversa");
 assert(edge.includes('"mensagem-chat"')&&edge.includes('"mensagem-portal"'), "Mensagem em chamado existente sem assistente");
 assert(edge.includes('sender_kind: "muse"'), "Create não grava resposta automática como muse");
 assert(edge.includes('muse_auto_replied_at'), "Create não registra a auto-resposta no chamado");
-assert(edge.includes('status: "waiting_customer"'), "Chamado com auto-resposta não muda para waiting_customer");
+assert(edge.includes('"waiting_customer"')&&edge.includes('"resolved"'), "Chamado com auto-resposta não muda de status");
 // Migração da auto-resposta: remetente muse + auditoria muse_replied.
 assert(autoMigration.includes("sender_kind in ('customer', 'staff', 'muse')"), "Migração sem sender_kind muse");
 assert(autoMigration.includes("muse_auto_replied_at"), "Migração sem registro de auto-resposta");

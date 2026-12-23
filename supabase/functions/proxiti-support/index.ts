@@ -1,5 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.0";
-import { triageText, autoReplyFor } from "./muse-triage.ts";
+import { triageText, conversationReplyFor } from "./muse-triage.ts";
+import { AI_MONTHLY_CAP_BRL_CENTS, AI_DEFAULT_MODEL, AI_MAX_OUTPUT_TOKENS,
+  aiReserveCents, buildAiMessages, validateAiReply } from "./llm-assistant.ts";
 
 const PROJECT_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -129,54 +131,121 @@ async function logAgentActivity(agentKey: string, action: string, summary: strin
 
 
 /** Assistente PROXITI em TODA mensagem nova do cliente (criação e
- * conversa existente, chat público e portal). Simples/média com rotina
- * clara = confirmação + resposta completa; alta = confirmação +
- * escalação para Humberto, sem prometer presencial/remoto. Só dispara
- * a partir de mensagem sender_kind customer já gravada — nunca a partir
- * da própria resposta (sem loop). Dedupe: mesmo texto automático em
- * 15 min não repete; teto de 8 respostas automáticas/hora por chamado.
- * Interruptor respondedor/pausa geral mandam: desligado = nada enviado. */
+ * conversa existente, chat público e portal), como máquina de estados
+ * sobre a conversa já gravada (support_messages): abertura/diagnóstico
+ * guiado por tema, plano um passo por vez sem repetir passo tentado,
+ * acompanhamento pelo resultado, fechamento só com confirmação do
+ * cliente (status resolved) e escalação em complexidade alta ou
+ * travamento. Simples/média responde; alta confirma e escala para
+ * Humberto, sem prometer presencial/remoto e sem pedir senha. Só
+ * dispara a partir de mensagem sender_kind customer já gravada — nunca
+ * da própria resposta (sem loop). Se staff já respondeu, o assistente
+ * silencia e o humano é dono da conversa. Dedupe: mesmo texto
+ * automático em 15 min não repete; teto de 16 respostas/hora por
+ * chamado (conversa guiada multi-turno, estados sempre avançam ou
+ * escalam). Interruptor respondedor/pausa geral mandam: desligado =
+ * nada enviado. */
 async function assistantReply(ticket: { id: string; reference: number; subject?: string }, content: string, context: string): Promise<void> {
   const subject = ticket.subject || "";
-  const auto = autoReplyFor(triageText(subject, content), subject, content);
+  // Histórico completo gravado (a mensagem do cliente já foi inserida
+  // em todos os caminhos); sem ele, cai para a mensagem atual sozinha.
+  let history: Array<{ sender_kind: string; body: string; created_at: string }> = [];
+  try {
+    const { data } = await admin.from("support_messages")
+      .select("sender_kind,body,created_at").eq("ticket_id", ticket.id)
+      .order("created_at", { ascending: false }).limit(150);
+    history = (data || []).reverse();
+  } catch { history = []; }
+  if (!history.length)
+    history = [{ sender_kind: "customer", body: content, created_at: new Date().toISOString() }];
+  const auto = conversationReplyFor(subject, history);
+  // IA conversacional (teto R$30/mês, aprovado 23/12/2026): só com
+  // chave no segredo OPENAI_API_KEY e reserva atômica dentro do teto;
+  // sem chave, teto batido, erro ou saída inválida = máquina de
+  // estados (auto) responde, nunca silêncio nem gasto sem teto.
+  let aiText = "", aiAction: "auto" | "escalate" | "" = "", aiResolved = false;
+  const aiKey = Deno.env.get("OPENAI_API_KEY") || "";
+  if (aiKey && auto.action !== "none" && await agentMayAct("respondedor")) {
+    try {
+      const messages = buildAiMessages(subject, history,
+        auto.complexity + "/" + auto.stage + ": " + auto.firstText);
+      const reserve = aiReserveCents(JSON.stringify(messages).length);
+      const month = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo",
+        year: "numeric", month: "2-digit" }).format(new Date());
+      const { data: reserved, error: reserveError } = await admin.rpc(
+        "proxiti_ai_try_reserve",
+        { p_month: month, p_cents: reserve, p_cap_cents: AI_MONTHLY_CAP_BRL_CENTS });
+      if (!reserveError && reserved === true) {
+        const model = Deno.env.get("PROXITI_AI_MODEL") || AI_DEFAULT_MODEL;
+        const response = await fetch("https://api.openai.com/v1/chat/completions", {
+          method: "POST",
+          headers: { "Authorization": "Bearer " + aiKey, "Content-Type": "application/json" },
+          body: JSON.stringify({ model, messages, max_tokens: AI_MAX_OUTPUT_TOKENS,
+            temperature: 0.4, response_format: { type: "json_object" } }),
+          signal: AbortSignal.timeout(20000),
+        });
+        if (response.ok) {
+          const payload = await response.json();
+          const content = payload?.choices?.[0]?.message?.content || "";
+          const lastCustomer = [...history].reverse()
+            .find((m) => m.sender_kind === "customer")?.body || "";
+          const valid = validateAiReply(JSON.parse(content), lastCustomer);
+          if (valid) { aiText = valid.reply; aiAction = valid.action; aiResolved = valid.resolved; }
+        }
+      } else if (!reserveError) {
+        await logAgentActivity("respondedor", "ai_budget_cap_reached",
+          "Teto mensal de IA atingido; máquina de estados respondeu no chamado #" +
+          ticket.reference + ".", ticket.id);
+      }
+    } catch { /* fallback máquina de estados abaixo */ }
+  }
+  const replyText = aiText || auto.firstText;
+  const replyAction = aiAction || auto.action;
+  const replyResolved = aiText ? aiResolved : auto.resolved;
   if (!await agentMayAct("respondedor")) {
     await logAgentActivity("respondedor", "auto_reply_blocked",
       "Resposta bloqueada no chamado #" + ticket.reference + " (" + context +
       ", complexidade " + auto.complexity + "): respondedor desligado ou pausa geral.", ticket.id);
     return;
   }
+  if (auto.action === "none") {
+    await logAgentActivity("respondedor", "human_active_skip",
+      "Assistente silenciou no chamado #" + ticket.reference + " (" + context +
+      "): equipe humana já está na conversa.", ticket.id);
+    return;
+  }
   try {
-    const since = new Date(Date.now() - 3600000).toISOString();
-    const { data: recent } = await admin.from("support_messages")
-      .select("sender_kind,body,created_at").eq("ticket_id", ticket.id)
-      .eq("sender_kind", "muse").gte("created_at", since)
-      .order("created_at", { ascending: false }).limit(20);
-    const rows = recent || [];
+    const since = Date.now() - 3600000;
+    const rows = history.filter((m) => m.sender_kind === "muse" &&
+      new Date(m.created_at).getTime() >= since);
     const dupWindow = Date.now() - 15 * 60000;
-    if (rows.some((m: any) => m.body === auto.firstText && new Date(m.created_at).getTime() >= dupWindow)) {
+    if (rows.some((m) => m.body === replyText && new Date(m.created_at).getTime() >= dupWindow)) {
       await logAgentActivity("respondedor", "auto_reply_duplicate_blocked",
         "Resposta idêntica evitada no chamado #" + ticket.reference + " (" + context + ").", ticket.id);
       return;
     }
-    if (rows.length >= 8) {
+    if (rows.length >= 16) {
       await logAgentActivity("respondedor", "auto_reply_rate_blocked",
         "Teto de respostas automáticas/hora atingido no chamado #" + ticket.reference + ".", ticket.id);
       return;
     }
     const { error: autoError } = await admin.from("support_messages").insert({
-      ticket_id: ticket.id, sender_kind: "muse", body: auto.firstText,
+      ticket_id: ticket.id, sender_kind: "muse", body: replyText,
     });
     if (autoError) {
       console.warn("PROXITI: resposta do assistente não enviada.", autoError.code || "unknown");
       return;
     }
-    if (auto.action === "auto") {
+    if (replyAction === "auto") {
       await admin.from("support_tickets").update({
-        status: "waiting_customer", muse_auto_replied_at: new Date().toISOString(),
-        muse_auto_reply: auto.firstText, updated_at: new Date().toISOString(),
+        status: replyResolved ? "resolved" : "waiting_customer",
+        muse_auto_replied_at: new Date().toISOString(),
+        muse_auto_reply: replyText, updated_at: new Date().toISOString(),
+        ...(replyResolved ? { muse_escalate: false } : {}),
       }).eq("id", ticket.id);
       await logAgentActivity("respondedor", "auto_reply_sent",
-        "Resposta automática (" + auto.complexity + ", " + context + ") enviada no chamado #" +
+        "Resposta " + (aiText ? "IA conversacional" : "automática") + " (" + auto.complexity + ", etapa " + auto.stage +
+        (auto.theme ? "/" + auto.theme : "") + ", " + context + ") enviada no chamado #" +
         ticket.reference + " (" + auto.reason + ").", ticket.id);
     } else {
       await admin.from("support_tickets").update({
