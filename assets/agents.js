@@ -71,12 +71,94 @@
     el("agents-action-feedback").textContent = text;
   }
 
-  // ---- Fila única de decisões ----
+  // ---- Precisa de você: decisões em linguagem humana ----
+  const isTestItem = item => /teste/i.test(item.title || "");
+  function decisionCard(item) {
+    const card = make("article", "", "agents-decision" + (isTestItem(item) ? " agents-decision-test" : ""));
+    card.append(make("strong", item.title.replace(/^TESTE — IGNORAR:\s*/i, ""), "agents-decision-title"));
+    if (item.detail) card.append(make("p", item.detail, "agents-does"));
+    if (item.text) card.append(make("blockquote", item.text, "agents-decision-text"));
+    for (const flag of item.flags || [])
+      card.append(make("p", "Atenção antes de aprovar: " + flag + ".", "agents-flag"));
+    card.append(make("p", item.origin === "table"
+      ? "Aprovar só registra sua decisão aqui; nada é enviado. Descartar tira o item da fila."
+      : "Abrir leva à tela onde você resolve. Ocultar só esconde o cartão agora; ele volta enquanto existir lá.",
+      "agents-consequence"));
+    const actions = make("div", "", "agents-actions");
+    if (item.origin === "table") {
+      const approve = make("button", "Aprovar", "primary");
+      approve.type = "button";
+      approve.addEventListener("click", () => void decide(item, "approve", null));
+      const edit = make("button", "Editar e aprovar", "secondary");
+      edit.type = "button";
+      const discard = make("button", "Descartar", "secondary");
+      discard.type = "button";
+      const editor = make("div", "", "agents-editor");
+      editor.hidden = true;
+      const area = make("textarea", "", "agents-editor-text");
+      area.value = item.text || "";
+      area.rows = 5;
+      area.setAttribute("aria-label", "Texto editado da decisão");
+      const saveEdit = make("button", "Salvar edição e aprovar", "primary");
+      saveEdit.type = "button";
+      saveEdit.addEventListener("click", () => {
+        if (!area.value.trim()) { feedback("A edição não pode ficar vazia."); return; }
+        void decide(item, "edit", area.value.trim());
+      });
+      editor.append(area, saveEdit);
+      edit.addEventListener("click", () => { editor.hidden = !editor.hidden; });
+      discard.addEventListener("click", () => {
+        if (discard.dataset.confirm !== "1") {
+          discard.dataset.confirm = "1";
+          discard.textContent = "Confirmar descarte";
+          return;
+        }
+        void decide(item, "discard", null);
+      });
+      actions.append(approve, edit, discard);
+      card.append(actions, editor);
+    } else if (item.view) {
+      const open = make("button",
+        item.view === "commercial" ? "Abrir proposta" : "Abrir chamado", "primary");
+      open.type = "button";
+      open.addEventListener("click", () => window.PROXITI_OPEN_VIEW?.(item.view));
+      const hide = make("button", "Ocultar nesta leitura", "secondary");
+      hide.type = "button";
+      hide.title = "Só esconde o cartão agora; não registra decisão nem descarta o item";
+      hide.addEventListener("click", () => {
+        card.remove();
+        feedback("Item ocultado só nesta leitura. Nada foi aprovado, descartado ou registrado: " +
+          "ele volta na próxima leitura enquanto existir na origem.");
+      });
+      actions.append(open, hide);
+      card.append(actions);
+    }
+    if (item.origin === "table" && item.view) {
+      const open = make("button", "Ver origem", "secondary");
+      open.type = "button";
+      open.addEventListener("click", () => window.PROXITI_OPEN_VIEW?.(item.view));
+      actions.append(open);
+    }
+    const tech = make("details", "", "agents-tech");
+    tech.append(make("summary", "Detalhe técnico"),
+      make("p", [item.kindLabel, agentName(item.agentKey),
+        item.origin === "derived" ? "derivado dos registros; decisão ainda não registrada" : "registrado na fila",
+        item.at ? stamp(item.at) : "",
+        item.ageDays > 0 ? "há " + item.ageDays + " dia(s)" : ""]
+        .filter(Boolean).join(" · "), "agents-last"));
+    card.append(tech);
+    return card;
+  }
+
   function renderDecisions(derived, tableItems, tableState, counts) {
     const host = el("agents-decisions");
+    const testHost = el("agents-test-decisions");
     host.replaceChildren();
+    testHost.replaceChildren();
     const note = el("agents-decisions-note");
     const items = model.mergeDecisions(tableItems, derived);
+    const real = items.filter(item => !isTestItem(item));
+    const tests = items.filter(isTestItem);
     const registered = tableState === "ok" ? (tableItems || []).length : null;
     if (tableState === "ok") {
       note.textContent = "Fila registrada lida: " + registered +
@@ -84,11 +166,9 @@
         "Aprovar registra sua aprovação e o histórico; nada é enviado " +
         "automaticamente. O envio continua seu, item a item, na tela de origem.";
     } else {
-      // P0: falha de leitura nunca vira "0 decisões".
       note.textContent = "Fila registrada " + model.backendStateText(tableState) +
-        " Abaixo, só os " + derived.length + " item(ns) derivado(s) dos dados " +
-        "que já existem (rascunho no chamado, proposta em rascunho, pagamento " +
-        "declarado); a ação leva à tela de origem e nenhuma aprovação é " +
+        " Acima, só os " + derived.length + " item(ns) derivado(s) dos dados " +
+        "que já existem; a ação leva à tela de origem e nenhuma aprovação é " +
         "registrada aqui enquanto a fila registrada não for lida.";
     }
     note.textContent += " Esta fila é de decisões aguardando aprovação; \u201cnão lidas\u201d do Início/Dashboard é outra contagem (chamados novos/respostas), não soma com esta.";
@@ -96,97 +176,25 @@
       note.textContent += " Fila única: " + items.length +
         " decisão(ões) aguardando você aqui · " + counts.unlockItems +
         " bloqueio(s) aguardando desbloqueio em " + counts.departmentsWithUnlock +
-        " setor(es) (caixas \u201cAguardando desbloqueio\u201d nas páginas dos setores, com dono/pacote) · " +
-        counts.blockedAgents + " agente(s) bloqueado(s) de " + counts.agents +
-        ". Bloqueio é a dependência externa; agente bloqueado é quem não roda por causa dela — " +
-        "um bloqueio pode travar vários agentes, por isso os números diferem.";
+        " setor(es) · " + counts.blockedAgents + " agente(s) bloqueado(s) de " +
+        counts.agents + ". Bloqueio é a dependência externa; agente bloqueado é quem " +
+        "não roda por causa dela — um bloqueio pode travar vários agentes, por isso os números diferem.";
     }
-    const summary = el("agents-decisions-summary");
-    if (summary) summary.textContent = items.length +
-      " decisão(ões) aguardando você" +
-      (counts ? " · " + counts.unlockItems + " bloqueio(s) em " +
-        counts.departmentsWithUnlock + " setor(es)" : "") +
-      " — como esta fila funciona";
-    if (!items.length) {
+    el("agents-decisions-summary").textContent = "Como esta fila funciona";
+    const testBox = el("agents-test-box");
+    testBox.hidden = !tests.length;
+    el("agents-test-summary").textContent = tests.length === 1
+      ? "1 item de teste, separado das decisões reais"
+      : tests.length + " itens de teste, separados das decisões reais";
+    if (!real.length) {
       host.append(make("p", tableState === "ok"
-        ? "Fila vazia (verificado nesta leitura): nenhum rascunho, proposta em rascunho ou pagamento declarado aguardando você."
-        : "Nenhum item derivado agora — mas a fila registrada está " +
-          model.backendStateText(tableState) + " Não conclua que há zero decisões.",
+        ? "Nada esperando você agora."
+        : "Nenhum item dos registros agora — mas a fila não foi lida. Não conclua que há zero decisões.",
         "agents-empty"));
-      return;
     }
-    for (const item of items) {
-      const card = make("article", "", "agents-decision");
-      const top = make("div", "", "agents-decision-top");
-      top.append(make("strong", item.title),
-        make("span", item.kindLabel, "agents-chip agents-kind"));
-      card.append(top);
-      const meta = [agentName(item.agentKey),
-        item.origin === "derived" ? "derivado · decisão ainda não registrada" : "registrado na fila",
-        item.at ? stamp(item.at) : "",
-        item.ageDays > 0 ? "há " + item.ageDays + " dia(s)" : ""]
-        .filter(Boolean).join(" · ");
-      card.append(make("p", meta, "agents-last"));
-      if (item.detail) card.append(make("p", item.detail, "agents-does"));
-      if (item.text) card.append(make("blockquote", item.text, "agents-decision-text"));
-      for (const flag of item.flags || [])
-        card.append(make("p", "Guardião de honestidade: " + flag + ".", "agents-flag"));
-      const actions = make("div", "", "agents-actions");
-      if (item.origin === "table") {
-        const approve = make("button", "Aprovar", "primary");
-        approve.type = "button";
-        approve.addEventListener("click", () => void decide(item, "approve", null));
-        const edit = make("button", "Editar e aprovar", "secondary");
-        edit.type = "button";
-        const discard = make("button", "Descartar", "secondary");
-        discard.type = "button";
-        const editor = make("div", "", "agents-editor");
-        editor.hidden = true;
-        const area = make("textarea", "", "agents-editor-text");
-        area.value = item.text || "";
-        area.rows = 5;
-        area.setAttribute("aria-label", "Texto editado da decisão");
-        const saveEdit = make("button", "Salvar edição e aprovar", "primary");
-        saveEdit.type = "button";
-        saveEdit.addEventListener("click", () => {
-          if (!area.value.trim()) { feedback("A edição não pode ficar vazia."); return; }
-          void decide(item, "edit", area.value.trim());
-        });
-        editor.append(area, saveEdit);
-        edit.addEventListener("click", () => { editor.hidden = !editor.hidden; });
-        discard.addEventListener("click", () => {
-          if (discard.dataset.confirm !== "1") {
-            discard.dataset.confirm = "1";
-            discard.textContent = "Confirmar descarte";
-            return;
-          }
-          void decide(item, "discard", null);
-        });
-        actions.append(approve, edit, discard);
-        card.append(actions, editor);
-      } else if (item.view) {
-        const open = make("button", "Abrir na tela de origem", "primary");
-        open.type = "button";
-        open.addEventListener("click", () => window.PROXITI_OPEN_VIEW?.(item.view));
-        const hide = make("button", "Ocultar nesta leitura", "secondary");
-        hide.type = "button";
-        hide.title = "Só esconde o cartão agora; não registra decisão nem descarta o item";
-        hide.addEventListener("click", () => {
-          card.remove();
-          feedback("Item ocultado só nesta leitura. Nada foi aprovado, descartado ou registrado: " +
-            "ele volta na próxima leitura enquanto existir na origem.");
-        });
-        actions.append(open, hide);
-        card.append(actions);
-      }
-      if (item.origin === "table" && item.view) {
-        const open = make("button", "Ver origem", "secondary");
-        open.type = "button";
-        open.addEventListener("click", () => window.PROXITI_OPEN_VIEW?.(item.view));
-        actions.append(open);
-      }
-      host.append(card);
-    }
+    for (const item of real) host.append(decisionCard(item));
+    for (const item of tests) testHost.append(decisionCard(item));
+    return { real, tests, items };
   }
 
   async function decide(item, action, editedText) {
@@ -371,13 +379,15 @@
     input.setAttribute("aria-label", "Permitir agentes do setor " + department.title);
     input.addEventListener("change", () => void setSectorEnabled(department, input.checked, settings));
     const record = local.sectors?.[department.key];
-    wrap.append(input, make("span", settings?.globalPaused
+    const label = make("span", paused ? "Pausado" : "Ligado");
+    label.title = settings?.globalPaused
       ? "Setor pausado pela pausa geral registrada"
       : paused
         ? "Setor pausado manualmente" + (record ? " por " + record.by + " em " + stamp(Date.parse(record.at)) : " no controle registrado") +
           " · tomada manual: nenhum agente do setor age; operação manual continua"
         : "Agentes do setor permitidos" + (settings ? " pelo controle registrado" :
-          " · interruptor local nesta dashboard/navegador, sem gravação no servidor enquanto o controle registrado aguarda desbloqueio")));
+          " · interruptor local nesta dashboard/navegador, sem gravação no servidor enquanto o controle registrado aguarda desbloqueio");
+    wrap.append(input, label);
     return wrap;
   }
 
@@ -407,7 +417,8 @@
         : "Agente " + item.name + " pausado manualmente nesta dashboard/navegador. Não foi gravado no servidor.");
       rerender();
     });
-    const text = make("span", blocked
+    const text = make("span", blocked ? "Travado" : manual ? "Pausado" : "Ligado");
+    text.title = blocked
       ? "Agente bloqueado/offline: o interruptor não liga este agente"
       : manual
         ? "Pausado manualmente (" + manual.scope + ") por " + manual.by +
@@ -415,7 +426,7 @@
           (manual.scope === "setor" ? " · retome pelo interruptor do setor" : "")
         : known ? "Permitido trabalhar pelo controle registrado" +
             (known.updatedAt ? " · desde " + stamp(Date.parse(known.updatedAt)) : "")
-        : "Permitido trabalhar · pausa local disponível nesta dashboard/navegador, sem gravação no servidor enquanto o controle registrado aguarda desbloqueio");
+        : "Permitido trabalhar · pausa local disponível nesta dashboard/navegador, sem gravação no servidor enquanto o controle registrado aguarda desbloqueio";
     wrap.append(input, text);
     return wrap;
   }
@@ -452,26 +463,35 @@
     host.append(list);
   }
 
-  // ---- Lote 6: alertas consolidados (parado/vencendo/falhado) ----
-  function renderAlerts(alerts) {
+  // Alertas recolhidos, sem repetir o que já está em Precisa de você.
+  function renderAlerts(alerts, decisions) {
     const host = el("agents-alerts");
     host.replaceChildren();
+    const summary = el("agents-alerts-summary");
     if (!alerts) {
-      host.append(make("p", "Alertas ainda não derivados: leitura não realizada.", "agents-empty"));
+      summary.textContent = "Alertas";
+      host.append(make("p", "Alertas ainda não conferidos nesta leitura.", "agents-empty"));
       return;
     }
-    if (!alerts.length) {
-      host.append(make("p", "Nenhum alerta derivado dos registros lidos: nada parado, " +
-        "vencendo ou falhado nesta leitura.", "agents-empty"));
+    const inQueue = new Set((decisions || [])
+      .flatMap(item => String(item.title).match(/#\d+/g) || []));
+    const shown = alerts.filter(alert => {
+      const refs = String(alert.text).match(/#\d+/g) || [];
+      return !refs.length || !refs.every(ref => inQueue.has(ref));
+    });
+    summary.textContent = shown.length
+      ? "Alertas (" + shown.length + " fora da fila acima)"
+      : "Alertas — nada além do que já está acima";
+    if (!shown.length) {
+      host.append(make("p", "Nenhum alerta novo: o que está parado ou vencido já aparece em Precisa de você.", "agents-empty"));
       return;
     }
-    const list = make("ul", "", "agents-alerts-grid");
-    for (const alert of alerts) {
-      const row = make("li", "", "agents-alert-card agents-sev-" + alert.severity);
+    const list = make("ul", "", "agents-alerts-list");
+    for (const alert of shown) {
+      const row = make("li", "", "agents-alert-line agents-sev-" + alert.severity);
       if (alert.view) {
-        const button = make("button", alert.text, "agents-routine-link");
+        const button = make("button", alert.text, "agents-alert-link");
         button.type = "button";
-        button.title = "Abrir a tela de origem";
         button.addEventListener("click", () => window.PROXITI_OPEN_VIEW?.(alert.view));
         row.append(button);
       } else row.append(make("span", alert.text));
@@ -480,7 +500,37 @@
     host.append(list);
   }
 
+  // Travado: uma linha na primeira tela, detalhe recolhido por setor.
+  function renderBlocked(departments, counts) {
+    const host = el("agents-blocked");
+    host.replaceChildren();
+    const line = el("agents-blocked-line");
+    if (!counts || !counts.unlockItems) {
+      line.textContent = "Nada travado esperando desbloqueio.";
+      return;
+    }
+    line.textContent = counts.unlockItems + " coisas travadas em " +
+      counts.departmentsWithUnlock + " setores. Nenhuma se resolve com clique aqui; abra abaixo para ver quem destrava cada uma.";
+    for (const department of departments) {
+      if (!department.unlock?.length) continue;
+      const group = make("div", "", "agents-blocked-group");
+      group.append(make("strong", department.title.replace(" — site + Instagram @proxi_ti", "")));
+      const list = make("ul", "", "agents-blocked-list");
+      for (const entry of department.unlock) {
+        const row = make("li");
+        row.append(make("span", entry.item.split(" (")[0] + ". "),
+          make("span", "Quem destrava: " + entry.owner + ".", "agents-last"));
+        list.append(row);
+      }
+      group.append(list);
+      host.append(group);
+    }
+  }
+
   // ---- Departamentos (lote 2) com interruptor real quando houver tabela ----
+  const STATE_WORD = { working: "Trabalhando", ready: "Pronto",
+    blocked: "Travado", offline: "Desligado", unverified: "Incerto" };
+
   function render(result, statusText, extra) {
     try { selectedSector = sessionStorage.getItem("proxiti-selected-sector") || selectedSector; } catch {}
     lastRender = { result, statusText, extra };
@@ -491,52 +541,68 @@
       const item = make("li", "", "agents-summary-item");
       const button = make("button", line.text, "agents-summary-line");
       button.type = "button";
-      button.title = "Abrir a tela de origem";
       button.addEventListener("click", () => window.PROXITI_OPEN_VIEW?.(line.view));
       item.append(button);
       summary.append(item);
     }
-    renderAlerts(extra.alerts);
-    renderDecisions(extra.derived, extra.tableItems, extra.decisionsState, result.counts);
+    const queue = renderDecisions(extra.derived, extra.tableItems,
+      extra.decisionsState, result.counts);
+    renderAlerts(extra.alerts, queue.items);
+    renderBlocked(result.departments, result.counts);
     const settings = renderControl(extra.settings, extra.settingsState);
     renderRoutines(extra.routines, settings);
     renderHistory(extra.activity, extra.activityState);
-    const countsLine = el("agents-counts-line");
-    if (countsLine && result.counts) countsLine.textContent =
-      "Setores: " + result.counts.departments + " (" + result.counts.departments +
-      " páginas abaixo) · Agentes: " + result.counts.agents +
-      " · bloqueados: " + result.counts.blockedAgents +
-      " · offline/piloto: " + result.counts.offlineAgents +
-      " · não verificados: " + result.counts.unverifiedAgents +
-      " · bloqueios aguardando desbloqueio: " + result.counts.unlockItems + " item(ns).";
-    const allDecisions = model.mergeDecisions(extra.tableItems, extra.derived);
-    const sectorNav = el("agents-sector-nav");
-    if (sectorNav) {
-      sectorNav.replaceChildren();
-      if (!result.departments.some(d => d.key === selectedSector))
-        selectedSector = result.departments[0]?.key;
-      for (const department of result.departments) {
-        const keys = new Set(department.agents.map(item => item.key));
-        const pending = allDecisions.filter(item => keys.has(item.agentKey)).length;
-        const button = make("button", department.title.replace(" — site + Instagram @proxi_ti", "") +
-          (pending ? " · " + pending + " decisão(ões)" : ""), "agents-sector-tab");
-        button.type = "button";
-        button.dataset.sector = department.key;
-        button.setAttribute("aria-pressed", String(department.key === selectedSector));
-        button.classList.toggle("selected", department.key === selectedSector);
-        button.addEventListener("click", () => {
-          selectedSector = department.key;
-          try { sessionStorage.setItem("proxiti-selected-sector", selectedSector); } catch {}
-          for (const tab of sectorNav.querySelectorAll("[data-sector]")) {
-            tab.classList.toggle("selected", tab.dataset.sector === selectedSector);
-            tab.setAttribute("aria-pressed", String(tab.dataset.sector === selectedSector));
-          }
-          for (const page of el("agents-departments").querySelectorAll("[data-sector-page]"))
-            page.hidden = page.dataset.sectorPage !== selectedSector;
-        });
-        sectorNav.append(button);
-      }
+
+    // Topo: uma frase e um próximo passo.
+    const nowLine = el("agents-now"), nextLine = el("agents-next-step");
+    if (extra.decisionsState !== "ok" && !queue.real.length) {
+      nowLine.textContent = "Não consegui ler a fila agora, então não dá para dizer que está tudo resolvido.";
+      nextLine.textContent = "Próximo passo: atualizar a leitura.";
+    } else if (queue.real.length) {
+      nowLine.textContent = queue.real.length === 1
+        ? "1 coisa precisa de você agora."
+        : queue.real.length + " coisas precisam de você agora.";
+      nextLine.textContent = "Comece por: " + queue.real[0].title + ".";
+    } else {
+      nowLine.textContent = "Nada precisa de você agora.";
+      nextLine.textContent = result.counts?.unlockItems
+        ? "O resto está travado esperando desbloqueio, abaixo."
+        : "Os setores estão trabalhando ou prontos, abaixo.";
     }
+    el("agents-counts-line").textContent =
+      "Toque num setor para abrir. Desligar um setor pausa os agentes dele; o trabalho manual continua.";
+
+    const allDecisions = queue.items;
+    const sectorNav = el("agents-sector-nav");
+    sectorNav.replaceChildren();
+    if (!result.departments.some(d => d.key === selectedSector))
+      selectedSector = result.departments[0]?.key;
+    for (const department of result.departments) {
+      const row = make("div", "", "agents-sector-row");
+      const button = make("button", "", "agents-sector-tab");
+      button.type = "button";
+      button.dataset.sector = department.key;
+      button.setAttribute("aria-pressed", String(department.key === selectedSector));
+      button.classList.toggle("selected", department.key === selectedSector);
+      button.append(
+        make("strong", department.title.replace(" — site + Instagram @proxi_ti", "")),
+        make("span", STATE_WORD[department.state] || department.stateLabel,
+          "agents-sector-state agents-state-" + department.state),
+        make("span", "Líder: " + (department.leader?.name || "—"), "agents-sector-leader"));
+      button.addEventListener("click", () => {
+        selectedSector = department.key;
+        try { sessionStorage.setItem("proxiti-selected-sector", selectedSector); } catch {}
+        for (const tab of sectorNav.querySelectorAll("[data-sector]")) {
+          tab.classList.toggle("selected", tab.dataset.sector === selectedSector);
+          tab.setAttribute("aria-pressed", String(tab.dataset.sector === selectedSector));
+        }
+        for (const page of el("agents-departments").querySelectorAll("[data-sector-page]"))
+          page.hidden = page.dataset.sectorPage !== selectedSector;
+      });
+      row.append(button, sectorToggle(department, settings));
+      sectorNav.append(row);
+    }
+
     const host = el("agents-departments");
     host.replaceChildren();
     for (const department of result.departments) {
@@ -545,37 +611,16 @@
       card.dataset.department = department.key;
       card.dataset.sectorPage = department.key;
       card.hidden = department.key !== selectedSector;
-      const head = make("div", "", "agents-department-head");
-      const titles = make("div");
-      titles.append(make("h3", department.title), make("p", department.subtitle, "ops-muted"));
-      const chip = make("span", department.stateLabel,
-        "agents-chip agents-state-" + department.state);
-      head.append(titles, chip);
       const keys = new Set(department.agents.map(item => item.key));
-      const sectorDecisions = allDecisions.filter(item => keys.has(item.agentKey));
-      const sectorActivity = Array.isArray(extra.activity)
-        ? extra.activity.filter(item => keys.has(item.agentKey)) : null;
-      const latest = sectorActivity?.[0];
-      card.append(head,
+      const sectorDecisions = allDecisions.filter(item => keys.has(item.agentKey) && !isTestItem(item));
+      card.append(make("h5", department.title.replace(" — site + Instagram @proxi_ti", ""), "agents-sector-title"),
         make("p", department.function, "agents-sector-function"),
-        make("p", "Agente líder: " + (department.leader?.name || "não definido") +
-          " · Especialistas: " + (department.specialists?.map(item => item.name).join(", ") || "nenhum") + ".",
-          "agents-sector-team"),
-        make("p", "Decisões deste setor na fila única geral: " + sectorDecisions.length +
-          (sectorDecisions.length ? " (" + sectorDecisions.map(item => item.title).join("; ") + ")" : "") +
-          ". A aprovação continua item a item na fila única acima.", "agents-sector-decisions"),
-        make("p", latest
-          ? "Última atividade registrada: " + stamp(latest.at) + " · " + agentName(latest.agentKey) +
-            " · " + latest.summary + (latest.object ? " · " + latest.object : "") +
-            (latest.outcome ? " · resultado: " + latest.outcome : "") +
-            (latest.evidence ? " · " + latest.evidence : "")
-          : "Última atividade: sem registro verificável nesta leitura; nenhuma atividade é inventada.",
-          "agents-last"),
-        make("p", "Próximo passo: " + department.nextStep, "agents-sector-next"),
-        make("p", department.countsText, "agents-counts"));
+        make("p", sectorDecisions.length
+          ? sectorDecisions.length + " decisão(ões) deste setor estão em Precisa de você, no topo."
+          : "Nenhuma decisão deste setor esperando você.", "agents-sector-decisions"));
       if (department.modules?.length) {
         const modules = make("div", "", "agents-sector-modules");
-        modules.append(make("strong", "Módulos deste setor: "));
+        modules.append(make("span", "Abrir: "));
         for (const mod of department.modules) {
           const open = make("button", mod.label, "secondary agents-module-link");
           open.type = "button";
@@ -584,34 +629,43 @@
         }
         card.append(modules);
       }
-      card.append(sectorToggle(department, settings));
-      if (department.unlock?.length) {
-        const box = make("div", "", "agents-unlock");
-        box.append(make("strong", "Aguardando desbloqueio — o que destrava, e de quem é:"));
-        const list = make("ul", "", "agents-unlock-list");
-        for (const entry of department.unlock)
-          list.append(make("li", entry.item + " · Dono/pacote: " + entry.owner +
-            (entry.next ? " · Próximo passo: " + entry.next + "." : ".")));
-        box.append(list);
-        card.append(box);
-      }
       const list = make("div", "", "agents-list");
       for (const item of department.agents) {
-        const row = make("article", "", "agents-agent" + (item.key === department.leaderKey ? " agents-agent-leader" : ""));
+        const row = make("article", "", "agents-agent" +
+          (item.key === department.leaderKey ? " agents-agent-leader" : ""));
         const top = make("div", "", "agents-agent-top");
-        top.append(make("strong", item.name + (item.key === department.leaderKey ? " · líder do setor" : " · especialista")),
-          make("span", item.stateLabel, "agents-chip agents-state-" + item.state));
-        row.append(top, make("p", item.does, "agents-does"),
-          make("p", item.pending, "agents-pending"),
+        top.append(make("strong", item.name +
+            (item.key === department.leaderKey ? " · líder do setor" : "")),
+          make("span", STATE_WORD[item.state] || item.stateLabel,
+            "agents-sector-state agents-state-" + item.state));
+        row.append(top, make("p", item.pending, "agents-pending"));
+        const tech = make("details", "", "agents-tech");
+        tech.append(make("summary", "Detalhe"),
+          make("p", item.does, "agents-does"),
           make("p", item.lastActivity, "agents-last"),
           make("p", "Heartbeat: próxima verificação " + item.heartbeat.next +
             " · " + item.heartbeat.error + ".", "agents-heartbeat"),
           make("p", item.lock, "agents-lock"));
-        if (item.note) row.append(make("p", item.note, "agents-note"));
-        row.append(agentToggle(item, settings));
+        if (item.note) tech.append(make("p", item.note, "agents-note"));
+        row.append(tech, agentToggle(item, settings));
         list.append(row);
       }
       card.append(list);
+      const sectorActivity = Array.isArray(extra.activity)
+        ? extra.activity.filter(item => keys.has(item.agentKey)) : null;
+      const latest = sectorActivity?.[0];
+      const tech = make("details", "", "agents-tech");
+      tech.append(make("summary", "Detalhe técnico do setor"),
+        make("p", "Decisões deste setor na fila única geral: " + sectorDecisions.length +
+          ". Módulos deste setor: " + (department.modules?.map(m => m.label).join(", ") || "nenhum") +
+          ". " + department.countsText + ".", "agents-last"),
+        make("p", latest
+          ? "Última atividade registrada: " + stamp(latest.at) + " · " +
+            agentName(latest.agentKey) + " · " + latest.summary
+          : "Última atividade: sem registro verificável nesta leitura; nenhuma atividade é inventada.",
+          "agents-last"),
+        make("p", "Próximo passo do setor: " + department.nextStep, "agents-last"));
+      card.append(tech);
       host.append(card);
     }
   }
