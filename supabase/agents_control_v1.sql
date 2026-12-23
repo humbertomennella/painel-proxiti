@@ -11,7 +11,9 @@
 -- REGRAS QUE ESTE SQL GARANTE NO BANCO (não só na tela):
 --  * cliente, anon e técnico não leem nem escrevem nada de agente;
 --  * decidir e ligar/desligar só por RPC que exige administrador ativo
---    (public.proxiti_is_admin(), o mesmo padrão do comercial);
+--    com MFA pronto (public.proxiti_is_admin(), definição real revisada
+--    em 23/12/2026: role='administrator' + status='active' +
+--    public.proxiti_mfa_ready(p.id); nenhuma das duas é redefinida aqui);
 --  * criar decisão e gravar atividade só por RPC de service-role
 --    (Edge Function / fila Muse) — o navegador não insere direto;
 --  * agent_activity é append-only: update/delete são barrados por trigger,
@@ -32,9 +34,12 @@ from information_schema.tables
 where table_schema = 'public' and table_name like 'agent\_%'
 order by table_name;
 
--- 0b. A função de administrador do padrão vigente precisa existir e olhar
---     profiles role='administrator' + status='active'. Se não existir ou
---     tiver outro critério, PARAR e reportar (não inventar critério novo):
+-- 0b. A função de administrador do padrão vigente precisa existir com a
+--     definição real: profiles role='administrator' + status='active' +
+--     public.proxiti_mfa_ready(p.id). A exigência de MFA é o esperado, não
+--     divergência. PARAR e reportar só se divergir dessa definição (função
+--     ausente, sem MFA ou outro critério); nunca remover o MFA nem
+--     redefinir proxiti_is_admin() ou proxiti_mfa_ready():
 select pg_get_functiondef(oid) as definicao
 from pg_proc
 where pronamespace = 'public'::regnamespace and proname = 'proxiti_is_admin';
@@ -142,7 +147,8 @@ create trigger agent_settings_no_delete
 -- ----------------------------------------------------------------------------
 -- PASSO 2 — RLS ADMIN-ONLY (cliente/anon/técnico sem acesso)
 -- ----------------------------------------------------------------------------
--- Leitura: só administrador ativo, via policy. Escrita direta: nenhuma
+-- Leitura: só administrador ativo com MFA pronto, via policy
+-- proxiti_is_admin(). Escrita direta: nenhuma
 -- (sem grant de insert/update/delete para authenticated); toda escrita
 -- passa pelas RPCs do passo 4. service-role ignora RLS por desenho do
 -- Supabase e é o único caminho de insert de decisão/atividade.
