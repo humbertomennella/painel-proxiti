@@ -140,3 +140,26 @@ html[data-theme="dark"] .agents-check-unknown .agents-check-mark{color:#ffcf7d;b
 @media(max-width:680px){.agents-sector-tab{padding:9px 12px}.agents-sector-modules button{flex:1 1 auto}}
 
 .agents-sector-toggle{margin-top:14px;padding:12px;border:1px solid var(--px-line,#d9e0e9);border-radius:var(--px-radius,14px);background:var(--px-surface-soft,#f9fafb)}
+
+/* 23/12/2026 · Setores/agentes: grade fluida, sem corte, rolagem natural. */
+#ops-agents{min-width:0}
+.agents-sector-nav{flex-wrap:wrap;overflow:visible;padding:4px 0 14px}
+.agents-sector-tab{flex:0 1 auto;white-space:normal;text-align:center;line-height:1.35}
+.agents-department{padding:18px;min-width:0}
+.agents-department-head{flex-wrap:wrap}
+.agents-department-head>div{min-width:0;flex:1 1 260px}
+.agents-list{grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));align-items:start}
+.agents-agent{min-width:0;display:grid;gap:2px;align-content:start}
+.agents-agent-top{flex-wrap:wrap;align-items:flex-start}
+.agents-agent-top strong{min-width:0;overflow-wrap:anywhere;line-height:1.4}
+.agents-chip{white-space:normal;text-align:center}
+.agents-sector-modules{flex-wrap:wrap}
+.agents-decisions,.agents-routines{grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));align-items:start}
+.agents-decision,.agents-routine{min-width:0}
+.agents-history-row{grid-template-columns:120px minmax(140px,220px) minmax(0,1fr)}
+@media(max-width:680px){
+ .agents-department{padding:14px}
+ .agents-sector-tab{flex:1 1 42%}
+ .agents-history-row{grid-template-columns:1fr;gap:2px}
+ .agents-agent-top{flex-direction:column;gap:6px}
+}
