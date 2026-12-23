@@ -781,7 +781,7 @@
     if(!rows.length)box.append(elem("p","Ainda não há mensagens.","ops-muted"));
     for(const message of rows){
       const bubble=elem("div","","ops-bubble"+(message.sender_kind==="staff"||message.sender_kind==="muse"?" own":"")+(message.sender_kind==="muse"?" muse":""));
-      bubble.append(elem("small",(message.sender_kind==="staff"?"Equipe PROXITI":message.sender_kind==="muse"?"Muse · PROXITI — resposta automática":"Cliente")+
+      bubble.append(elem("small",(message.sender_kind==="staff"?"Equipe PROXITI":message.sender_kind==="muse"?"Assistente PROXITI — resposta automática":"Cliente")+
         " · "+shortDate(message.created_at)),elem("div",message.body));
       box.append(bubble);
     }

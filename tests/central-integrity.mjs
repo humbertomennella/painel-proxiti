@@ -460,7 +460,7 @@ assert(edge.includes('action === "muse-queue"')&&
 assert(museMigration.includes("muse_draft")&&museMigration.includes("muse_urgency")&&
  museMigration.includes("muse_escalate"),
  "Migração da triagem Muse incompleta");
-assert(museServer.includes("Triagem Muse · rascunho, não confirmado.")&&
+assert(museServer.includes("Triagem do Assistente PROXITI · rascunho, não confirmado.")&&
  musePanel.includes("Triagem gravada na criação do chamado")&&
  musePanel.includes("1.2-auto"),
  "Triagem do servidor e do painel divergentes");
@@ -478,7 +478,7 @@ assert(museServer.includes("autoReplyFor")&&museServer.includes("1.2-auto")&&
  museAutoMigration.includes("'muse_replied'")&&
  ["note_added","checklist_created","checklist_updated","attachment_added","appointment_created","appointment_updated","appointment_rescheduled","device_updated","report_saved"].every((a)=>museAutoMigration.includes("'"+a+"'")),
  "Auto-resposta de simples incompleta (servidor, Edge Function ou migração)");
-assert(ops.includes("Muse · PROXITI — resposta automática"),
+assert(ops.includes("Assistente PROXITI — resposta automática"),
  "Painel não rotula a resposta automática da Muse");
 console.log("PASS: mesa técnica, direitos, segurança e IDs preservados.");
 

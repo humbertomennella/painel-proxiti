@@ -41,7 +41,7 @@ for (const a of ["created","claimed","assigned","unassigned","status_changed","s
 }
 assert(autoMigration.includes("proxiti_audit_message"), "Migração sem atualizar o trigger de auditoria");
 // O painel exibe a resposta automática como Muse, não como cliente.
-assert(operations.includes("Muse · PROXITI — resposta automática"), "Painel sem rótulo de resposta automática");
+assert(operations.includes("Assistente PROXITI — resposta automática"), "Painel sem rótulo de resposta automática");
 assert(panel.includes("1.2-auto"), "Painel sem versão 1.2-auto");
 // Validação da triagem gravada.
 for (const v of ['"critica", "alta", "media", "baixa"', '"backup", "seguranca", "rede", "hardware", "software", "acesso", "comercial", "geral"']) {
@@ -58,7 +58,7 @@ assert(edge.includes("notifyAdministrators(current.reference, \"muse_critical\""
 assert(migration.includes("muse_draft"), "Migração sem coluna muse_draft");
 assert(migration.includes("length(muse_draft) <= 2000"), "Limite do rascunho ausente na migração");
 // O motor do servidor e o do painel usam as mesmas regras.
-assert(triageServer.includes("Triagem Muse · rascunho, não confirmado."), "Motor do servidor sem resumo padrão");
+assert(triageServer.includes("Triagem do Assistente PROXITI · rascunho, não confirmado."), "Motor do servidor sem resumo padrão");
 assert(panel.includes("Triagem gravada na criação do chamado"), "Painel não exibe triagem gravada");
 assert(panel.includes("storedResult"), "Painel sem leitura dos campos muse_*");
 // A fila do painel carrega os campos muse_* e o tipo de cliente.
