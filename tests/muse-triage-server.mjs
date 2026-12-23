@@ -89,6 +89,12 @@ for (const [subj,desc] of [
   assert(!a.firstText.includes("Muse"),subj+": identidade Muse vazou");
   assert(a.firstText.includes("Não prometemos visita presencial nem sessão remota"),subj+": promessa presencial não negada");
 }
+// Complexidade é risco, não contagem (chamado #28): wifi+backup+Windows é média.
+const tres = autoReplyFor(triageText("Atendimento pelo chat","estou com problemas no meu wifi, backup e no meu windows 10"),"Atendimento pelo chat","estou com problemas no meu wifi, backup e no meu windows 10");
+assert.equal(tres.action,"auto","wifi+backup+windows devia responder: "+tres.reason);
+assert.equal(tres.complexity,"media","wifi+backup+windows não foi média");
+for (const frag of ["internet/Wi-Fi","backup","computador/programas","Assistente PROXITI"]) assert(tres.firstText.includes(frag),"três temas sem "+frag);
+assert(!tres.firstText.includes("Muse"),"três temas identidade Muse vazou");
 console.log("PROXITI: complexidade simples/média/alta validada.");
 // Mensagem nova em chamado existente (23/12/2026): todos os caminhos do
 // cliente chamam o assistente, com dedupe e teto anti-loop.

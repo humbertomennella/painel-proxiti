@@ -106,8 +106,11 @@ export function triageText(subject: string, description: string): MuseTriageResu
    - nenhum bloqueador no texto: preço/proposta, perda de dados, incidente
      de segurança, insatisfação/cancelamento, acesso remoto, mudança de
      infraestrutura, dados sensíveis (CPF, cartão, Pix);
-   - texto com conteúdo suficiente e um só tema claro (vago ou com 3+
-     sinais de tipos diferentes não é simples).
+   - texto com conteúdo suficiente. Complexidade é risco, não contagem:
+     vários temas comuns e reversíveis (ex. wifi+backup+Windows) são média
+     e respondem em sequência; alta é perda de dados, segurança, preço,
+     urgência, insatisfação, presencial/remoto, dado sensível ou sintoma
+     vago sem rotina clara.
    A resposta se identifica como Assistente PROXITI, automática, é em pt-BR,
    sem jargão, só com passos reversíveis, e diz que o responsável humano
    revisa e pode assumir a qualquer momento. */
@@ -233,15 +236,17 @@ export function autoReplyFor(triage: MuseTriageResult, subject: string, descript
   if (triage.urgency === "critica" || triage.urgency === "alta") return human("complexidade alta: urgência "+triage.urgency);
   if (text.trim().length < 25) return human("texto vago demais para responder sozinho");
   if (has(text, AUTO_BLOCKERS)) return human("complexidade alta: tema fora da automação");
-  if (ids.length >= 3) return human("complexidade alta: três ou mais temas");
-  // Dois temas simples/médios com rotina clara: sequência curta (ex. wifi+backup).
+  // Complexidade é risco, não quantidade: três temas comuns e reversíveis
+  // (wifi+backup+Windows, chamado #28) são média, não alta. Alta já saiu
+  // acima por urgência, bloqueador de risco ou texto vago.
+  // Temas simples/médios com rotina clara: sequência por tema.
   const routineIds: MuseType[] = ["rede","software","acesso","backup","hardware"];
   if (!ids.every(id=>routineIds.includes(id))) return human("complexidade alta: tipo fora da rotina");
   if (ids.includes("backup") && !has(text, AUTO_BACKUP_GUIDE) && !has(text,["backup","copia de seguranca"]))
     return human("backup fora da orientação básica");
   if (ids.includes("hardware") && !has(text,["impressora","monitor","teclado","carregador","bateria"]))
     return human("hardware sem rotina reversível clara");
-  const complexity: MuseComplexity = (ids.length===2 || triage.urgency==="media") ? "media" : "simples";
+  const complexity: MuseComplexity = (ids.length>=2 || triage.urgency==="media") ? "media" : "simples";
   const steps: Record<string,string> = {
     rede:"Wi-Fi: 1) desligue roteador e modem da tomada por 30 segundos e ligue de novo; 2) teste perto do roteador — se perto funciona e longe não, é cobertura; 3) deixe o roteador no alto e longe de paredes grossas e TV.",
     software:"Computador/programas: 1) feche o que não está usando; 2) reinicie; 3) confira espaço livre em disco e atualização pendente do sistema.",
@@ -249,7 +254,15 @@ export function autoReplyFor(triage: MuseTriageResult, subject: string, descript
     backup:"Backup: 1) confirme se existe cópia recente em HD externo ou nuvem; 2) abra um arquivo da cópia para testar; 3) não apague o original antes de confirmar a cópia. Se arquivo sumiu ou a cópia falhou, responda aqui que o Humberto assume.",
     hardware:"Equipamento: 1) confira cabo e tomada; 2) desligue e ligue de novo; 3) anote qualquer mensagem de erro exibida e mande aqui.",
   };
-  const body = ids.map(id=>steps[id]).filter(Boolean).join(" ");
+  const ask: Record<string,string> = {
+    rede:"Para aprofundar: o Wi-Fi cai em todos os aparelhos ou só em um?",
+    software:"O Windows está lento, travando ou mostrando algum erro? Qual a mensagem?",
+    backup:"O backup é de fotos, arquivos ou do computador inteiro? Existe cópia recente?",
+    acesso:"A conta bloqueada é pessoal ou da empresa?",
+    hardware:"O equipamento liga normalmente? Alguma mensagem de erro na tela?",
+  };
+  const body = ids.map(id=>steps[id]).filter(Boolean).join(" ") +
+    (ids.length>=2 ? " " + ids.map(id=>ask[id]).filter(Boolean).join(" ") : "");
   const firstText = confirmation(themes) +
     (complexity==="media" ? "Vou tratar em sequência curta, só com passos reversíveis. " : "") +
     body +
