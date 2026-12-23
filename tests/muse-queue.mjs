@@ -24,7 +24,8 @@ assert(!edge.includes("proxiti_staff_reply"), "Edge Function não deve usar prox
 // `create`, nunca na ação muse-queue. A fila continua draft-only.
 const queueBlock = edge.slice(edge.indexOf('action === "muse-queue"'), edge.indexOf('action === "customer_register"'));
 assert(!queueBlock.includes('sender_kind: "muse"'), "muse-queue não pode enviar resposta automática");
-assert(edge.includes('autoReplyFor(triage, subject, description)'), "Create não avalia auto-resposta de simples");
+assert(edge.includes("autoReplyFor(triageText(subject, content), subject, content)"), "Assistente não avalia complexidade da mensagem");
+assert(edge.includes('"mensagem-chat"')&&edge.includes('"mensagem-portal"'), "Mensagem em chamado existente sem assistente");
 assert(edge.includes('sender_kind: "muse"'), "Create não grava resposta automática como muse");
 assert(edge.includes('muse_auto_replied_at'), "Create não registra a auto-resposta no chamado");
 assert(edge.includes('status: "waiting_customer"'), "Chamado com auto-resposta não muda para waiting_customer");
