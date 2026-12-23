@@ -542,8 +542,7 @@
     // P0: checklist visível do que destrava Marketing e Financeiro, com dono.
     const UNLOCK = {
       atendimento: [
-        { item: "Fila Muse lendo e depositando rascunho (sonda 22/12: 401, segredo divergente)", owner: "Humberto cola o segredo novo nos dois campos seguros; GPT aplica agentes-lote5-fila-MUSE.md (roteiro item 2)" },
-        { item: "Fila de decisões/histórico/controle registrados no banco", owner: "GPT aplica agentes-lote3.md/.sql (roteiro item 1, antes do item 2)" }
+        { item: "Fila Muse lendo e depositando rascunho (sonda 22/12: 401, segredo divergente)", owner: "Humberto cola o segredo novo nos dois campos seguros; GPT aplica agentes-lote5-fila-MUSE.md (roteiro item 2)" }
       ],
       entrega: [
         { item: "Bucket privado ticket-evidence + RLS (evidência do cliente no chamado; sonda 22/12: NoSuchBucket)", owner: "GPT aplica etapa6-anexos.md/.sql (roteiro item 3)" }
@@ -554,7 +553,6 @@
       marketing: [
         { item: "Site: analytics agregado (RPC proxiti_pageview; sonda 22/12: 404 PGRST202) para o Guardião medir visita sem dado pessoal", owner: "GPT aplica etapa8-simulador-dados parte 1 (roteiro item 4)", next: "GPT aplica o SQL; Muse confere a sonda e troca a frase da política seção 9" },
         { item: "Instagram @proxi_ti: abrir o perfil e converter para profissional (estado atual não verificado sem login; DM não conectada)", owner: "Humberto, no aplicativo", next: "Humberto abre/converte no app e avisa; Muse registra o estado verificado, sem inventar posts/seguidores" },
-        { item: "Instagram @proxi_ti: fila de conteúdo rascunho→aprovado→publicado manual registrada na sala", owner: "GPT aplica agentes-lote3 (roteiro item 1); Muse alimenta a fila", next: "Após o item 1, conteúdo entra como decisão aprovável; publicação continua manual no app" }
       ],
       financeiro: [
         { item: "Recebível com vencimento/recorrência (mensalidade R$ 249 e 2ª metade do Raio-X): hoje é só saldo registrado, sem data", owner: "Muse constrói o pacote; GPT aplica o SQL aditivo (lote 9)", next: "Muse prepara o pacote quando Humberto mandar; até lá, alerta é por saldo, nunca por vencimento inventado" },

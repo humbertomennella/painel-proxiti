@@ -13,9 +13,9 @@ const sql = get("supabase/agents_control_v1.sql");
 // Sintaxe, carregamento e CSS equilibrado com layout móvel.
 new Script(modelJs, { filename: "assets/agents-model.js" });
 new Script(js, { filename: "assets/agents.js" });
-assert(html.includes('src="./assets/agents-model.js?v=20261222-13"'), "Modelo de agentes não carregado");
+assert(html.includes('src="./assets/agents-model.js?v=20261223-1"'), "Modelo de agentes não carregado");
 assert(html.includes('src="./assets/agents.js?v=20261222-13"'), "Sala de agentes não carregada");
-assert(html.includes('href="./assets/agents.css?v=20261222-9"'), "Estilos de agentes não carregados");
+assert(html.includes('href="./assets/agents.css?v=20261223-1"'), "Estilos de agentes não carregados");
 for (const path of ["assets/agents-model.js", "assets/agents.js", "assets/agents.css"])
   assert(existsSync(new URL("../" + path, import.meta.url)), path + " ausente");
 assert.equal((css.match(/{/g) || []).length, (css.match(/}/g) || []).length, "CSS de agentes desbalanceado");
@@ -597,3 +597,5 @@ console.log("Lote G setores: interruptor setor/agente e tomada manual honesta ve
 assert(html.includes('Agentes instalados e trabalhando'), 'seção de agentes instalados ausente');
 assert(html.includes('Vigia de Operações + Atendimento/Triagem'), 'vigia instalado não declarado');
 assert(html.includes('seguem aguardando desbloqueio'), 'bloqueio de servidor deve continuar declarado');
+assert(html.includes('lote 3 aplicado em 23/12/2026') || html.includes('aplicados em 23/12/2026 (lote 3)'), 'lote 3 aplicado deve estar declarado');
+assert(!modelJs.includes('Fila de decisões/histórico/controle registrados no banco'), 'lote 3 nao pode seguir como desbloqueio');
