@@ -90,3 +90,13 @@ for (const [subj,desc] of [
   assert(a.firstText.includes("Não prometemos visita presencial nem sessão remota"),subj+": promessa presencial não negada");
 }
 console.log("PROXITI: complexidade simples/média/alta validada.");
+// Mensagem nova em chamado existente (23/12/2026): todos os caminhos do
+// cliente chamam o assistente, com dedupe e teto anti-loop.
+import { readFileSync } from "node:fs";
+const fn = readFileSync(new URL("../supabase/functions/proxiti-support/index.ts", import.meta.url), "utf8");
+for (const ctx of ["criacao", "criacao-portal", "mensagem-chat", "mensagem-portal"])
+  assert(fn.includes('"' + ctx + '"'), "caminho sem resposta do assistente: " + ctx);
+assert(fn.includes("auto_reply_duplicate_blocked"), "sem dedupe de resposta idêntica");
+assert(fn.includes("auto_reply_rate_blocked"), "sem teto anti-loop por chamado");
+assert(fn.includes('agentMayAct("respondedor")'), "interruptor do respondedor não consultado");
+console.log("PROXITI: mensagem em chamado existente validada.");

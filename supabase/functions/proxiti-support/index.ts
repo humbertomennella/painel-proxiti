@@ -127,6 +127,71 @@ async function logAgentActivity(agentKey: string, action: string, summary: strin
   } catch { /* registro é best-effort; a ação principal já foi decidida */ }
 }
 
+
+/** Assistente PROXITI em TODA mensagem nova do cliente (criação e
+ * conversa existente, chat público e portal). Simples/média com rotina
+ * clara = confirmação + resposta completa; alta = confirmação +
+ * escalação para Humberto, sem prometer presencial/remoto. Só dispara
+ * a partir de mensagem sender_kind customer já gravada — nunca a partir
+ * da própria resposta (sem loop). Dedupe: mesmo texto automático em
+ * 15 min não repete; teto de 8 respostas automáticas/hora por chamado.
+ * Interruptor respondedor/pausa geral mandam: desligado = nada enviado. */
+async function assistantReply(ticket: { id: string; reference: number; subject?: string }, content: string, context: string): Promise<void> {
+  const subject = ticket.subject || "";
+  const auto = autoReplyFor(triageText(subject, content), subject, content);
+  if (!await agentMayAct("respondedor")) {
+    await logAgentActivity("respondedor", "auto_reply_blocked",
+      "Resposta bloqueada no chamado #" + ticket.reference + " (" + context +
+      ", complexidade " + auto.complexity + "): respondedor desligado ou pausa geral.", ticket.id);
+    return;
+  }
+  try {
+    const since = new Date(Date.now() - 3600000).toISOString();
+    const { data: recent } = await admin.from("support_messages")
+      .select("sender_kind,body,created_at").eq("ticket_id", ticket.id)
+      .eq("sender_kind", "muse").gte("created_at", since)
+      .order("created_at", { ascending: false }).limit(20);
+    const rows = recent || [];
+    const dupWindow = Date.now() - 15 * 60000;
+    if (rows.some((m: any) => m.body === auto.firstText && new Date(m.created_at).getTime() >= dupWindow)) {
+      await logAgentActivity("respondedor", "auto_reply_duplicate_blocked",
+        "Resposta idêntica evitada no chamado #" + ticket.reference + " (" + context + ").", ticket.id);
+      return;
+    }
+    if (rows.length >= 8) {
+      await logAgentActivity("respondedor", "auto_reply_rate_blocked",
+        "Teto de respostas automáticas/hora atingido no chamado #" + ticket.reference + ".", ticket.id);
+      return;
+    }
+    const { error: autoError } = await admin.from("support_messages").insert({
+      ticket_id: ticket.id, sender_kind: "muse", body: auto.firstText,
+    });
+    if (autoError) {
+      console.warn("PROXITI: resposta do assistente não enviada.", autoError.code || "unknown");
+      return;
+    }
+    if (auto.action === "auto") {
+      await admin.from("support_tickets").update({
+        status: "waiting_customer", muse_auto_replied_at: new Date().toISOString(),
+        muse_auto_reply: auto.firstText, updated_at: new Date().toISOString(),
+      }).eq("id", ticket.id);
+      await logAgentActivity("respondedor", "auto_reply_sent",
+        "Resposta automática (" + auto.complexity + ", " + context + ") enviada no chamado #" +
+        ticket.reference + " (" + auto.reason + ").", ticket.id);
+    } else {
+      await admin.from("support_tickets").update({
+        muse_escalate: true, updated_at: new Date().toISOString(),
+      }).eq("id", ticket.id);
+      await logAgentActivity("respondedor", "human_escalation_registered",
+        "Complexidade alta escalada para Humberto no chamado #" + ticket.reference +
+        " (" + context + ", " + auto.reason + "); confirmação enviada, sem solução automática.", ticket.id);
+    }
+  } catch (error) {
+    console.warn("PROXITI: resposta do assistente indisponível (mensagem preservada).",
+      error instanceof Error ? error.name : "unknown");
+  }
+}
+
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("origin") || "";
   if (req.method === "OPTIONS") {
@@ -298,6 +363,7 @@ Deno.serve(async (req: Request) => {
           p_user:customer.id,p_subject:subject,p_description:description,
           p_modality:modality,p_access_hash:hash});
         if(error||!ticket?.id)throw error||new Error("ticket missing");
+        await assistantReply({id:ticket.id,reference:ticket.reference,subject},description,"criacao-portal");
         await notifyAdministrators(ticket.reference,"created",ticket.id);
         return json({ok:true,id:ticket.id,reference:ticket.reference,
           status:ticket.status,access_token:secret},201,origin);
@@ -331,6 +397,7 @@ Deno.serve(async (req: Request) => {
         if(error||!reply)throw error||new Error("message missing");
         if(ticket.status==="resolved")await admin.from("support_tickets")
           .update({status:"triage",updated_at:new Date().toISOString()}).eq("id",ticketId);
+        await assistantReply({id:ticketId,reference:ticket.reference,subject:ticket.subject},content,"mensagem-portal");
         await notifyAdministrators(ticket.reference,"customer_reply",reply.id);
         return json({ok:true},200,origin);
       }
@@ -494,56 +561,7 @@ Deno.serve(async (req: Request) => {
         ticket_id:ticket.id,sender_kind:"customer",body:description
       });
       if (msgError) throw msgError;
-      // Auto-resposta de chamados SIMPLES (autorizado por Humberto em
-      // 2026-12-06 20:32 -03): só urgência baixa (ou média com rotina clara),
-      // só temas rotineiros e reversíveis, sem bloqueadores — ver
-      // autoReplyFor() em muse-triage.ts. Todo o resto fica em rascunho
-      // para revisão humana. A resposta é gravada como sender_kind "muse"
-      // (migração muse_auto_reply_v1.sql); se a migração ainda não foi
-      // aplicada, o insert falha e NADA é enviado — o chamado segue normal,
-      // sem quebrar a criação. A resposta nunca usa a RPC de resposta da
-      // equipe (ela exige técnico autenticado) nem inventa preço/prazo.
-      const auto = autoReplyFor(triage, subject, description);
-      // Primeira mensagem SEMPRE (confirmação do Assistente PROXITI):
-      // simples/média = confirmação + passos reversíveis; alta =
-      // confirmação + escalação registrada para Humberto assumir
-      // assíncrono, sem prometer presencial/remoto. Interruptor do
-      // respondedor continua mandando: desligado = nada é enviado.
-      if (!await agentMayAct("respondedor")) {
-        await logAgentActivity("respondedor", "auto_reply_blocked",
-          "Primeira mensagem bloqueada no chamado #" + ticket.reference +
-          " (complexidade " + auto.complexity + "): respondedor desligado ou pausa geral.", ticket.id);
-      } else {
-        try {
-          const { error: autoError } = await admin.from("support_messages").insert({
-            ticket_id: ticket.id, sender_kind: "muse", body: auto.firstText,
-          });
-          if (!autoError) {
-            if (auto.action === "auto") {
-              const { error: flagError } = await admin.from("support_tickets").update({
-                status: "waiting_customer", muse_auto_replied_at: new Date().toISOString(),
-                muse_auto_reply: auto.firstText, updated_at: new Date().toISOString(),
-              }).eq("id", ticket.id);
-              if (flagError) console.warn("PROXITI: resposta automática enviada, mas o registro no chamado falhou.", flagError.code || "unknown");
-              await logAgentActivity("respondedor", "auto_reply_sent",
-                "Resposta automática (" + auto.complexity + ") enviada no chamado #" + ticket.reference +
-                " (" + auto.reason + ").", ticket.id);
-            } else {
-              await admin.from("support_tickets").update({
-                muse_escalate: true, updated_at: new Date().toISOString(),
-              }).eq("id", ticket.id);
-              await logAgentActivity("respondedor", "human_escalation_registered",
-                "Complexidade alta escalada para Humberto no chamado #" + ticket.reference +
-                " (" + auto.reason + "); confirmação enviada, sem solução automática.", ticket.id);
-            }
-          } else {
-            console.warn("PROXITI: primeira mensagem não enviada (migração pendente?).", autoError.code || "unknown");
-          }
-        } catch (error) {
-          console.warn("PROXITI: primeira mensagem indisponível (chamado preservado).",
-            error instanceof Error ? error.name : "unknown");
-        }
-      }
+      await assistantReply({id:ticket.id,reference:ticket.reference,subject},description,"criacao");
       await notifyAdministrators(ticket.reference, "created", ticket.id);
       return json({
         ok:true,id:ticket.id,reference:ticket.reference,access_token:secret,
@@ -594,6 +612,7 @@ Deno.serve(async (req: Request) => {
       }).select("id").single();
       if (error || !reply) throw error || new Error("message missing");
       if (ticket.status === "resolved") await admin.from("support_tickets").update({status:"triage",updated_at:new Date().toISOString()}).eq("id",ticketId);
+      await assistantReply({id:ticketId,reference:ticket.reference,subject:ticket.subject},content,"mensagem-chat");
       await notifyAdministrators(ticket.reference, "customer_reply", reply.id);
       return json({ok:true},200,origin);
     }
