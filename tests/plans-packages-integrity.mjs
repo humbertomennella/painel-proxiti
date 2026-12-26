@@ -22,7 +22,7 @@ assert.doesNotMatch(html, /<select id="plans-grant-payment-status"><option value
 assert.doesNotMatch(html, /<select id="plans-grant-method"><option value="pix">/);
 assert.match(html, /id="plans-grant-checked" type="checkbox" required/);
 assert.match(html, /id="plans-grant-amount"[^>]*readonly/);
-assert.match(html, /plans-packages\.js\?v=20261226-5/);
+assert.match(html, /plans-packages\.js\?v=20261226-6/);
 assert.match(js, /ORGANIZACAO_TIERS = \{ ate5: 89900, ate12: 149900 \}/);
 assert.match(js, /auth session missing/);
 assert.match(js, /Sessão expirada\. Entre novamente/);
@@ -52,3 +52,7 @@ console.log("plans-packages-integrity: ok");
 
 assert.match(js,/proxiti_admin_update_essencial_review/);
 assert.match(js,/Revisão mensal do Essencial/);
+
+assert.match(js,/proxiti_admin_update_organizacao/);
+assert.match(js,/Checklist da Organização/);
+assert.match(js,/Conferência final/);
