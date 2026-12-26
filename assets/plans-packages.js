@@ -226,6 +226,52 @@ function render() {
       });
       row.append(form);
     }
+
+    if (grant.plan_id === "essencial" && ["ativa","pausada"].includes(grant.status)) {
+      const reviews=(data.essencial_reviews||[]).filter(r=>r.grant_id===grant.id);
+      const latest=reviews[0]||null;
+      const form = make("form", "", "plans-diagnostico-form plans-essencial-form");
+      const label = make("label", "Revisão mensal do Essencial");
+      const select = make("select");
+      for (const [value, text] of [["agendada","Revisão agendada"],["em_revisao","Em revisão"],["relatorio_pronto","Relatório pronto"]])
+        select.append(new Option(text, value));
+      select.value = latest?.status || "agendada";
+      label.append(select);
+      const reportLabel = make("label", "Relatório da revisão mensal");
+      const report = make("textarea");
+      report.rows = 6;
+      report.placeholder = "Escreva o relatório que o cliente verá na Minha PROXITI quando o status for Relatório pronto.";
+      report.value = latest?.report || "";
+      reportLabel.append(report);
+      const history = make("small", reviews.length
+        ? "Histórico: "+reviews.map(r=>r.status+" · "+new Date(r.reviewed_at||r.updated_at||r.created_at).toLocaleDateString("pt-BR")).join(" | ")
+        : "Nenhuma revisão registrada ainda.", "plans-muted");
+      const save = make("button", latest ? "Salvar revisão" : "Registrar revisão", "primary");
+      save.type = "submit";
+      const add = make("button", "Nova revisão mensal", "secondary");
+      add.type = "button";
+      let reviewId = latest?.id || null;
+      add.addEventListener("click", () => {
+        reviewId = null; select.value = "agendada"; report.value = "";
+        save.textContent = "Registrar revisão"; select.focus();
+      });
+      form.append(label, reportLabel, history, save, add);
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (select.value === "relatorio_pronto" && !report.value.trim()) {
+          feedback("Para marcar Relatório pronto, escreva o relatório da revisão mensal.", true);
+          report.focus(); return;
+        }
+        try {
+          state.data = await rpc("proxiti_admin_update_essencial_review", {
+            p_grant: grant.id, p_status: select.value,
+            p_report: report.value.trim() || null, p_review: reviewId
+          });
+          render(); feedback("Revisão mensal do Essencial atualizada.");
+        } catch (e) { feedback(friendlyError(e, "Não foi possível atualizar a revisão. Aplique a migração V25 no Supabase."), true); }
+      });
+      row.append(form);
+    }
     if (actions.children.length) row.append(actions);
     grants.append(row);
   }
