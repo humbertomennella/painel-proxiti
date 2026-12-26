@@ -17,6 +17,13 @@ const make = (tag, text = "", cls = "") => {
 };
 const money = cents => Number.isFinite(Number(cents))
   ? (Number(cents) / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—";
+const ORGANIZACAO_TIERS = { ate5: 89900, ate12: 149900 };
+function friendlyError(error, fallback = "Não foi possível concluir.") {
+  const message = String(error?.message || error || "");
+  if (/auth session missing|session missing|session.*expired|jwt.*expired|not authenticated|refresh token/i.test(message))
+    return "Sessão expirada. Entre novamente no painel e tente de novo.";
+  return message || fallback;
+}
 const lines = value => String(value || "").split("\n").map(x => x.trim()).filter(Boolean);
 const statusLabel = { solicitada: "Solicitado · aguardando confirmação", ativa: "Liberado",
   pausada: "Pausado", cancelada: "Cancelado", encerrada: "Encerrado" };
@@ -45,7 +52,8 @@ function fillPackageForm(pkg) {
   el("plans-package-name").value = pkg?.name || "";
   el("plans-package-kicker").value = pkg?.kicker || "";
   el("plans-package-price-label").value = pkg?.price_label || "";
-  el("plans-package-price-cents").value = pkg?.price_cents ?? "";
+  el("plans-package-price-cents").value = pkg?.id === "organizacao" ? ORGANIZACAO_TIERS.ate5 : (pkg?.price_cents ?? "");
+  el("plans-package-price-cents-12").value = pkg?.id === "organizacao" ? ORGANIZACAO_TIERS.ate12 : "";
   el("plans-package-sort").value = pkg?.sort_order ?? 100;
   el("plans-package-active").checked = pkg?.active !== false;
   el("plans-package-summary").value = pkg?.summary || "";
@@ -55,6 +63,29 @@ function fillPackageForm(pkg) {
   el("plans-package-deadline").value = pkg?.deadline || "";
   el("plans-package-how").value = pkg?.how_to_use || "";
   el("plans-package-form-title").textContent = pkg ? `Editar ${pkg.name}` : "Novo pacote";
+}
+function selectedPackage() {
+  return state.data?.packages?.find(x => x.id === el("plans-grant-plan").value) || null;
+}
+function syncGrantAmount() {
+  const plan = el("plans-grant-plan").value;
+  const tier = el("plans-grant-tier");
+  const amount = el("plans-grant-amount");
+  if (plan === "organizacao") {
+    tier.disabled = false; tier.required = true;
+    amount.value = [String(ORGANIZACAO_TIERS.ate5), String(ORGANIZACAO_TIERS.ate12)].includes(tier.value) ? tier.value : "";
+  } else {
+    tier.disabled = true; tier.required = false; tier.value = "";
+    amount.value = selectedPackage()?.price_cents ?? "";
+  }
+}
+function resetGrantConfirmation() {
+  el("plans-grant-tier").value = "";
+  el("plans-grant-payment-status").value = "";
+  el("plans-grant-method").value = "";
+  el("plans-grant-reference").value = "";
+  el("plans-grant-checked").checked = false;
+  syncGrantAmount();
 }
 function render() {
   const data = state.data;
@@ -91,6 +122,7 @@ function render() {
   for (const pkg of packages.filter(x => x.active))
     planSelect.append(new Option(`${pkg.name} · ${pkg.price_label}`, pkg.id));
   planSelect.value = selectedPlan;
+  syncGrantAmount();
 
   const grants = el("plans-grant-list");
   grants.replaceChildren();
@@ -108,7 +140,7 @@ function render() {
         try {
           state.data = await rpc("proxiti_admin_set_grant_status", { p_grant: grant.id, p_status: status });
           render(); feedback("Situação do plano atualizada.");
-        } catch (e) { feedback(e.message || "Não foi possível atualizar.", true); }
+        } catch (e) { feedback(friendlyError(e, "Não foi possível atualizar."), true); }
       });
       actions.append(b);
     };
@@ -118,9 +150,11 @@ function render() {
       release.addEventListener("click", () => {
         el("plans-grant-customer").value = grant.user_id;
         el("plans-grant-plan").value = grant.plan_id;
-        el("plans-grant-amount").value = grant.amount_cents ?? "";
-        el("plans-grant-reference").focus();
-        feedback("Confira o Pix/comprovante, informe a referência e clique em Liberar plano.");
+        resetGrantConfirmation();
+        (grant.plan_id === "organizacao" ? el("plans-grant-tier") : el("plans-grant-payment-status")).focus();
+        feedback(grant.plan_id === "organizacao"
+          ? "Escolha a faixa (até 5: 89900; até 12: 149900), confira o comprovante e confirme conscientemente antes de liberar."
+          : "Confira o comprovante, escolha pagamento/método e confirme conscientemente antes de liberar.");
       });
       actions.append(release);
     }
@@ -158,9 +192,12 @@ async function refresh() {
     render();
     feedback("Pacotes e clientes atualizados.");
   } catch (e) {
-    feedback("Planos não verificados. Aplique a migração V22 no Supabase e tente de novo. " + (e.message || ""), true);
+    const message = friendlyError(e);
+    feedback(message.startsWith("Sessão expirada") ? message : "Planos não verificados. Aplique a migração V22 no Supabase e tente de novo. " + message, true);
   } finally { state.loading = false; }
 }
+el("plans-grant-plan").addEventListener("change", () => { resetGrantConfirmation(); });
+el("plans-grant-tier").addEventListener("change", syncGrantAmount);
 el("plans-refresh").addEventListener("click", () => void refresh());
 el("plans-package-new").addEventListener("click", () => fillPackageForm(null));
 el("plans-package-form").addEventListener("submit", async event => {
@@ -174,29 +211,48 @@ el("plans-package-form").addEventListener("submit", async event => {
     next_step: el("plans-package-next").value.trim(), deadline: el("plans-package-deadline").value.trim(),
     how_to_use: el("plans-package-how").value.trim(),
   };
+  if (payload.id === "organizacao") {
+    const tier12 = Number(el("plans-package-price-cents-12").value);
+    if (payload.price_cents !== ORGANIZACAO_TIERS.ate5 || tier12 !== ORGANIZACAO_TIERS.ate12) {
+      feedback("Organização exige duas faixas em centavos: 89900 até 5 pessoas e 149900 até 12 pessoas.", true); return;
+    }
+    payload.price_label = "R$ 899 até 5 pessoas · R$ 1.499 até 12";
+  }
   try {
     state.data = await rpc("proxiti_admin_save_package", { p_package: payload });
     render(); fillPackageForm(state.data.packages.find(x => x.id === payload.id));
     feedback("Pacote salvo. Novas liberações usam esta versão; concessões antigas mantêm a foto contratada.");
-  } catch (e) { feedback(e.message || "Não foi possível salvar o pacote.", true); }
+  } catch (e) { feedback(friendlyError(e, "Não foi possível salvar o pacote."), true); }
 });
 el("plans-grant-form").addEventListener("submit", async event => {
   event.preventDefault();
   const customer = el("plans-grant-customer").value;
   const plan = el("plans-grant-plan").value;
   if (!customer || !plan) { feedback("Escolha cliente e plano.", true); return; }
+  syncGrantAmount();
+  const paymentStatus = el("plans-grant-payment-status").value;
+  const method = el("plans-grant-method").value;
+  const reference = el("plans-grant-reference").value.trim();
+  const amount = Number(el("plans-grant-amount").value);
+  if (plan === "organizacao" && ![ORGANIZACAO_TIERS.ate5, ORGANIZACAO_TIERS.ate12].includes(amount)) {
+    feedback("Escolha a faixa da Organização: 89900 até 5 pessoas ou 149900 até 12 pessoas.", true); return;
+  }
+  if (!paymentStatus) { feedback("Escolha conscientemente se o pagamento foi confirmado ou sem cobrança.", true); return; }
+  if (paymentStatus === "confirmado" && !method) { feedback("Escolha o método do pagamento confirmado.", true); return; }
+  if (paymentStatus === "confirmado" && !reference) { feedback("Informe a referência do comprovante conferido.", true); return; }
+  if (!el("plans-grant-checked").checked) { feedback("Confirme que conferiu o comprovante ou registrou conscientemente sem cobrança.", true); return; }
   if (!window.confirm("Liberar este plano agora para o cliente escolhido?")) return;
   try {
     state.data = await rpc("proxiti_admin_grant_plan", {
       p_user: customer, p_plan: plan,
-      p_payment_method: el("plans-grant-method").value,
-      p_payment_reference: el("plans-grant-reference").value.trim() || null,
-      p_amount_cents: el("plans-grant-amount").value === "" ? null : Number(el("plans-grant-amount").value),
+      p_payment_method: paymentStatus === "confirmado" ? method : null,
+      p_payment_reference: reference || null,
+      p_amount_cents: amount,
       p_ends_at: el("plans-grant-ends").value ? new Date(el("plans-grant-ends").value).toISOString() : null,
-      p_payment_status: el("plans-grant-payment-status").value,
+      p_payment_status: paymentStatus,
     });
-    render(); feedback("Plano liberado. O conteúdo já aparece na Minha PROXITI do cliente.");
-  } catch (e) { feedback(e.message || "Não foi possível liberar.", true); }
+    render(); resetGrantConfirmation(); feedback("Plano liberado. O conteúdo já aparece na Minha PROXITI do cliente.");
+  } catch (e) { feedback(friendlyError(e, "Não foi possível liberar."), true); }
 });
 el("plans-billing-form").addEventListener("submit", async event => {
   event.preventDefault();
@@ -207,7 +263,7 @@ el("plans-billing-form").addEventListener("submit", async event => {
       p_checkout_url: el("plans-billing-checkout").value.trim() || null,
     });
     render(); feedback("Configuração de pagamento salva.");
-  } catch (e) { feedback(e.message || "Não foi possível salvar pagamento.", true); }
+  } catch (e) { feedback(friendlyError(e, "Não foi possível salvar pagamento."), true); }
 });
 document.addEventListener("proxiti-view-changed", event => {
   if (event.detail?.view === "plans") void refresh();
