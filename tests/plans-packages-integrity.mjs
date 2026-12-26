@@ -28,7 +28,7 @@ assert.match(js, /auth session missing/);
 assert.match(js, /Sessão expirada\. Entre novamente/);
 assert.match(js, /Informe a referência do comprovante conferido/);
 
-assert.match(html, /plans-packages\.css\?v=20261226-3/);
+assert.match(html, /plans-packages\.css\?v=20261226-4/);
 assert.doesNotMatch(html, /id="plans-grant-tier" disabled/);
 assert.match(html, /aria-describedby="plans-grant-tier-hint"/);
 assert.match(html, /id="plans-grant-ends"[^>]*placeholder="dd\/mm\/aaaa hh:mm"/);
