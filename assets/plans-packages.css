@@ -1,7 +1,7 @@
 /* Planos e pacotes — layout compacto, moderno e elegante.
    Escopo fechado em #ops-plans: nenhuma outra página do painel muda. */
-#ops-plans{--pl-ink:var(--text,#29241f);--pl-muted:var(--muted,#6f675c);--pl-line:var(--border,#e3d9c8);--pl-card:var(--surface,#fffcf5);--pl-soft:var(--surface-2,#f6f0e4);--pl-petrol:#0f3d42;--pl-orange:#c75b26;display:grid;gap:14px;align-content:start;min-width:0}
-#ops-plans .central-page-hero{margin:0;padding:18px 20px;border:1px solid var(--pl-line);border-radius:20px 20px 20px 8px;background:linear-gradient(120deg,var(--pl-soft),var(--pl-card) 62%);box-shadow:none}
+#ops-plans{box-sizing:border-box;width:100%;max-width:100%;overflow-x:clip;--pl-ink:var(--text,#29241f);--pl-muted:var(--muted,#6f675c);--pl-line:var(--border,#e3d9c8);--pl-card:var(--surface,#fffcf5);--pl-soft:var(--surface-2,#f6f0e4);--pl-petrol:#0f3d42;--pl-orange:#c75b26;display:grid;gap:14px;align-content:start;min-width:0}
+#ops-plans>.central-page-hero{box-sizing:border-box;width:auto;max-width:100%;min-height:0;margin:0;overflow:hidden;color:var(--pl-ink);padding:18px 20px;border:1px solid var(--pl-line);border-radius:20px 20px 20px 8px;background:linear-gradient(120deg,var(--pl-soft),var(--pl-card) 62%);box-shadow:none}
 #ops-plans .central-page-hero h2{margin:2px 0 4px;font-size:clamp(1.35rem,2.4vw,1.8rem);line-height:1.12;letter-spacing:-.02em}
 #ops-plans .central-page-hero p{margin:0;max-width:62ch;color:var(--pl-muted);line-height:1.45}
 #ops-plans .central-page-hero .kicker{color:var(--pl-orange);font-weight:800;letter-spacing:.14em;font-size:.72rem}
@@ -69,3 +69,14 @@ html[data-theme="dark"] #plans-feedback.plans-loading::before{border-color:#2924
   .plans-actions button{flex:1}
 }
 @media(prefers-reduced-motion:reduce){.plans-card{transition:none}.plans-card:hover{transform:none}#plans-feedback.plans-loading::before{animation:none}}
+
+/* Prova final: hero global usa margem negativa/largura calc e título branco;
+   aqui fica contido na coluna de conteúdo, sem invadir a sidebar. */
+html[data-theme] body.workspace-mode #ops-plans>.central-page-hero{display:block;width:auto;max-width:100%;min-height:0;margin:0;padding:18px 20px;overflow:hidden}
+html[data-theme] body.workspace-mode #ops-plans .central-page-hero-copy{max-width:100%;min-width:0;padding:0;color:var(--pl-ink)}
+html[data-theme] body.workspace-mode #ops-plans .central-page-hero-copy h2{color:var(--pl-ink);font-size:clamp(1.35rem,2.4vw,1.8rem);overflow-wrap:anywhere}
+html[data-theme] body.workspace-mode #ops-plans .central-page-hero-copy p:not(.kicker){color:var(--pl-muted)}
+html[data-theme] body.workspace-mode #ops-plans .central-page-hero-copy .kicker{color:var(--pl-orange)}
+#ops-plans,#ops-plans *{box-sizing:border-box}
+#ops-plans>*{min-width:0;max-width:100%}
+@media(max-width:760px){html[data-theme] body.workspace-mode #ops-plans>.central-page-hero{padding:15px}}
