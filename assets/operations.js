@@ -547,6 +547,7 @@
       library:["Biblioteca Técnica","Procedimentos e arquivos internos autorizados."],
       equipment:["Equipamentos","Inventário de ferramentas e equipamentos atribuídos."],
       clients:["Clientes","Contatos de chamados autorizados."],
+      plans:["Planos e pacotes","Pacotes editáveis, clientes, liberação manual e pagamento automático."],
       commercial:["Comercial","Serviços, propostas, registros de recebimento e repasses."],
       reports:["Relatórios","Indicadores de chamados autorizados."],
       dashboard:["Dashboard","Base real derivada e operação, sem repetir os contadores de Chamados e Relatórios."],
@@ -558,7 +559,7 @@
     if(state.user)remember("view",view);
     for(const tab of el("ops-tabs").querySelectorAll("[data-ops-view]"))
       tab.classList.toggle("active",tab.dataset.opsView===view);
-    for(const v of ["tickets","staff","content","agenda","training","library","equipment","clients","commercial","reports","dashboard","users","settings","tools","agents"])el("ops-"+v).hidden=v!==view;
+    for(const v of ["tickets","staff","content","agenda","training","library","equipment","clients","commercial","plans","reports","dashboard","users","settings","tools","agents"])el("ops-"+v).hidden=v!==view;
     notice("");
     if(view==="tickets")void loadTickets();
     if(view==="staff"&&isAdmin())void loadStaff();
@@ -576,7 +577,7 @@
       node.hidden=!isAdmin();
     const allowed = {tickets:can("tickets_view"),agenda:can("tickets_view"),staff:isAdmin(),content:false,
       training:can("training"),library:can("training"),tools:can("resources"),
-      equipment:can("resources"),clients:can("tickets_view"),commercial:isAdmin(),reports:can("tickets_view"),
+      equipment:can("resources"),clients:can("tickets_view"),commercial:isAdmin(),plans:isAdmin(),reports:can("tickets_view"),
       dashboard:can("tickets_view"),agents:isAdmin(),users:isAdmin(),settings:state.profile?.status==="active"};
     for(const tab of el("ops-tabs").querySelectorAll("[data-ops-view]"))
       tab.hidden=!allowed[tab.dataset.opsView];

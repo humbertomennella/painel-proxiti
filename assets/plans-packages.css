@@ -1,0 +1,11 @@
+/* Planos e pacotes — compacto, claro/escuro, mobile. */
+.plans-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.plans-card,.plans-row{border:1px solid var(--border,#ddd);border-radius:18px 18px 18px 7px;padding:16px;background:var(--surface,#fff);color:var(--text,#222)}
+.plans-card{display:flex;flex-direction:column;gap:8px;min-width:0}
+.plans-card h3,.plans-card p{margin:0}.plans-card ul{margin:4px 0;padding-left:1.1rem;line-height:1.5}
+.plans-muted{opacity:.78}.plans-row{display:grid;gap:6px;margin:10px 0}
+.plans-pill{justify-self:start;border:1px solid currentColor;border-radius:999px;padding:2px 9px;font-size:.82rem;font-weight:700}
+.plans-actions{display:flex;flex-wrap:wrap;gap:8px}.plans-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.plans-form label{display:grid;gap:6px;font-weight:650}.plans-form .wide{grid-column:1/-1}
+.plans-form input,.plans-form select,.plans-form textarea{width:100%;box-sizing:border-box}
+@media(max-width:900px){.plans-grid,.plans-form{grid-template-columns:1fr}}
