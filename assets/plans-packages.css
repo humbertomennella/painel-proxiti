@@ -80,3 +80,7 @@ html[data-theme] body.workspace-mode #ops-plans .central-page-hero-copy .kicker{
 #ops-plans,#ops-plans *{box-sizing:border-box}
 #ops-plans>*{min-width:0;max-width:100%}
 @media(max-width:760px){html[data-theme] body.workspace-mode #ops-plans>.central-page-hero{padding:15px}}
+
+#ops-plans .plans-diagnostico-form{display:grid;gap:10px;margin-top:12px}
+#ops-plans .plans-diagnostico-form label{display:grid;gap:6px;font-weight:700}
+#ops-plans .plans-diagnostico-form select,#ops-plans .plans-diagnostico-form textarea{width:100%;padding:11px 12px;border-radius:10px}

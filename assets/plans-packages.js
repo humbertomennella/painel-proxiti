@@ -193,6 +193,39 @@ function render() {
     }
     if (grant.status === "ativa") { addAction("Pausar", "pausada"); addAction("Encerrar agora", "encerrada"); }
     if (grant.status === "pausada") { addAction("Retomar", "ativa"); addAction("Encerrar agora", "encerrada"); }
+
+    if (grant.plan_id === "diagnostico" && grant.status === "ativa") {
+      const form = make("form", "", "plans-diagnostico-form");
+      const label = make("label", "Diagnóstico do cliente");
+      const select = make("select");
+      for (const [value, text] of [["aguardando_material","Aguardando material"],["em_analise","Em análise"],["relatorio_pronto","Relatório pronto"]])
+        select.append(new Option(text, value));
+      select.value = grant.delivery_status || "aguardando_material";
+      label.append(select);
+      const reportLabel = make("label", "Relatório final com prioridades");
+      const report = make("textarea");
+      report.rows = 6;
+      report.placeholder = "Escreva o relatório que o cliente verá na Minha PROXITI quando o status for Relatório pronto.";
+      report.value = grant.delivery_report || "";
+      reportLabel.append(report);
+      const save = make("button", "Salvar status/relatório", "primary");
+      save.type = "submit";
+      form.append(label, reportLabel, save);
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        if (select.value === "relatorio_pronto" && !report.value.trim()) {
+          feedback("Para marcar Relatório pronto, escreva o relatório final com prioridades.", true);
+          report.focus(); return;
+        }
+        try {
+          state.data = await rpc("proxiti_admin_update_diagnostico", {
+            p_grant: grant.id, p_delivery_status: select.value, p_delivery_report: report.value.trim() || null
+          });
+          render(); feedback("Diagnóstico do cliente atualizado.");
+        } catch (e) { feedback(friendlyError(e, "Não foi possível atualizar o Diagnóstico. Aplique a migração V24 no Supabase."), true); }
+      });
+      row.append(form);
+    }
     if (actions.children.length) row.append(actions);
     grants.append(row);
   }
