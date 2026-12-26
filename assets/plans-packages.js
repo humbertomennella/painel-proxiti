@@ -272,6 +272,55 @@ function render() {
       });
       row.append(form);
     }
+    if (grant.plan_id === "organizacao" && ["ativa","pausada"].includes(grant.status)) {
+      const items = [["contas","Contas"],["acessos","Acessos"],["arquivos","Arquivos"],
+        ["backup","Backup"],["responsaveis","Responsáveis"],["vencimentos","Vencimentos"]];
+      const saved = {};
+      for (const item of data.organizacao_items || [])
+        if (item.grant_id === grant.id) saved[item.item_key] = item.status;
+      const form = make("form", "", "plans-diagnostico-form plans-organizacao-form");
+      form.append(make("strong", "Checklist da Organização (14 dias)"));
+      const selects = {};
+      for (const [key, name] of items) {
+        const label = make("label", name);
+        const select = make("select");
+        for (const [value, text] of [["pendente","Pendente"],["em_andamento","Em andamento"],["conferido","Conferido"]])
+          select.append(new Option(text, value));
+        select.value = saved[key] || "pendente";
+        selects[key] = select;
+        label.append(select);
+        form.append(label);
+      }
+      const finalLabel = make("label", "Conferência final");
+      const finalCheck = make("textarea");
+      finalCheck.rows = 5;
+      finalCheck.placeholder = "Resultado da conferência item por item que o cliente verá na Minha PROXITI.";
+      finalCheck.value = grant.organizacao_final_check || "";
+      finalLabel.append(finalCheck);
+      const careLabel = make("label", "Próximos cuidados");
+      const nextCare = make("textarea");
+      nextCare.rows = 4;
+      nextCare.placeholder = "Cuidados depois da organização, para o cliente acompanhar na Minha PROXITI.";
+      nextCare.value = grant.organizacao_next_care || "";
+      careLabel.append(nextCare);
+      const save = make("button", "Salvar checklist/status", "primary");
+      save.type = "submit";
+      form.append(finalLabel, careLabel, save);
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const payload = {};
+        for (const [key] of items) payload[key] = selects[key].value;
+        try {
+          state.data = await rpc("proxiti_admin_update_organizacao", {
+            p_grant: grant.id, p_items: payload,
+            p_final_check: finalCheck.value.trim() || null,
+            p_next_care: nextCare.value.trim() || null
+          });
+          render(); feedback("Checklist da Organização atualizado.");
+        } catch (e) { feedback(friendlyError(e, "Não foi possível atualizar a Organização. Aplique a migração V26 no Supabase."), true); }
+      });
+      row.append(form);
+    }
     if (actions.children.length) row.append(actions);
     grants.append(row);
   }
