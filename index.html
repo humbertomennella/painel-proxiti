@@ -21,7 +21,7 @@
 <link rel="stylesheet" href="./assets/uniproxiti-course-upgrade.css?v=20260927-1">
 <link rel="stylesheet" href="./assets/dashboard.css?v=20261222-1">
 <link rel="stylesheet" href="./assets/agents.css?v=20261223-2">
-<link rel="stylesheet" href="./assets/plans-packages.css?v=20261226-2">
+<link rel="stylesheet" href="./assets/plans-packages.css?v=20261226-3">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.1/dist/umd/supabase.js" defer></script>
 <script src="./assets/config.js" defer></script>
 <script src="./assets/app.js" defer></script>
@@ -58,7 +58,7 @@
 <script src="./assets/dashboard.js?v=20261222-4" defer></script>
 <script src="./assets/agents-model.js?v=20261223-1" defer></script>
 <script src="./assets/agents.js?v=20261223-2" defer></script>
-<script src="./assets/plans-packages.js?v=20261226-2" defer></script>
+<script src="./assets/plans-packages.js?v=20261226-3" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Ir para o conteúdo</a>
@@ -624,12 +624,12 @@
 <form id="plans-grant-form" class="plans-form">
 <label>Cliente<select id="plans-grant-customer" required></select></label>
 <label>Plano<select id="plans-grant-plan" required></select></label>
-<label>Faixa da Organização<select id="plans-grant-tier" disabled><option value="">Escolha a faixa</option><option value="89900">Até 5 pessoas — R$ 899 (89900 centavos)</option><option value="149900">Até 12 pessoas — R$ 1.499 (149900 centavos)</option></select></label>
+<label>Faixa da Organização<select id="plans-grant-tier" aria-describedby="plans-grant-tier-hint"><option value="">Escolha a faixa</option><option value="89900">Até 5 pessoas — R$ 899 (89900 centavos)</option><option value="149900">Até 12 pessoas — R$ 1.499 (149900 centavos)</option></select><small id="plans-grant-tier-hint" class="plans-muted">Só se aplica ao plano Organização.</small></label>
 <label>Pagamento<select id="plans-grant-payment-status" required><option value="">Escolha conscientemente</option><option value="confirmado">Pagamento confirmado</option><option value="sem_cobranca">Sem cobrança registrada</option></select></label>
 <label>Método<select id="plans-grant-method"><option value="">Escolha o método</option><option value="pix">Pix</option><option value="cartao">Cartão</option><option value="transferencia">Transferência</option><option value="dinheiro">Dinheiro</option><option value="outro">Outro</option></select></label>
 <label>Referência do comprovante<input id="plans-grant-reference" maxlength="240" placeholder="Obrigatória se pagamento confirmado"></label>
 <label>Valor em centavos<input id="plans-grant-amount" type="number" min="0" step="1" readonly placeholder="Definido pelo plano/faixa"></label>
-<label>Termina em (opcional)<input id="plans-grant-ends" type="datetime-local"></label>
+<label>Termina em (opcional)<input id="plans-grant-ends" type="text" inputmode="numeric" autocomplete="off" placeholder="dd/mm/aaaa hh:mm" aria-describedby="plans-grant-ends-hint"><small id="plans-grant-ends-hint" class="plans-muted">Formato brasileiro: dd/mm/aaaa hh:mm. Deixe vazio se não tiver término.</small></label>
 <label class="wide"><span><input id="plans-grant-checked" type="checkbox" required> Conferi o comprovante ou registrei conscientemente a liberação sem cobrança.</span></label>
 <button type="submit" class="primary">Liberar plano</button>
 </form></section>

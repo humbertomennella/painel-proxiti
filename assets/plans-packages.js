@@ -27,11 +27,29 @@ function friendlyError(error, fallback = "Não foi possível concluir.") {
 const lines = value => String(value || "").split("\n").map(x => x.trim()).filter(Boolean);
 const statusLabel = { solicitada: "Solicitado · aguardando confirmação", ativa: "Liberado",
   pausada: "Pausado", cancelada: "Cancelado", encerrada: "Encerrado" };
-function feedback(text, error = false) {
+function feedback(text, error = false, loading = false) {
   const node = el("plans-feedback");
   node.textContent = text;
-  node.className = "message" + (error ? " error" : " success");
+  node.className = "message" + (loading ? " plans-loading" : error ? " error" : " success");
+  node.setAttribute("aria-busy", loading ? "true" : "false");
   node.hidden = !text;
+}
+const pad2 = n => String(n).padStart(2, "0");
+function formatPtBrDateTime(value) {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? "" :
+    `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+function parsePtBrDateTime(value) {
+  const text = String(value || "").trim();
+  if (!text) return null;
+  const m = text.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:[ ]+(\d{2}):(\d{2}))?$/);
+  if (!m) return undefined;
+  const [, dd, mm, yyyy, hh = "23", min = "59"] = m;
+  const d = new Date(Number(yyyy), Number(mm) - 1, Number(dd), Number(hh), Number(min));
+  return d.getDate() === Number(dd) && d.getMonth() === Number(mm) - 1 &&
+    d.getFullYear() === Number(yyyy) && d.getHours() === Number(hh) &&
+    d.getMinutes() === Number(min) ? d : undefined;
 }
 async function rpc(name, args) {
   const session = active();
@@ -71,11 +89,15 @@ function syncGrantAmount() {
   const plan = el("plans-grant-plan").value;
   const tier = el("plans-grant-tier");
   const amount = el("plans-grant-amount");
+  const hint = el("plans-grant-tier-hint");
+  tier.disabled = false;
   if (plan === "organizacao") {
-    tier.disabled = false; tier.required = true;
+    tier.required = true; tier.setAttribute("aria-disabled", "false");
+    if (hint) hint.textContent = "Obrigatória para a Organização; define o valor travado.";
     amount.value = [String(ORGANIZACAO_TIERS.ate5), String(ORGANIZACAO_TIERS.ate12)].includes(tier.value) ? tier.value : "";
   } else {
-    tier.disabled = true; tier.required = false; tier.value = "";
+    tier.required = false; tier.value = ""; tier.setAttribute("aria-disabled", "true");
+    if (hint) hint.textContent = "Só se aplica ao plano Organização.";
     amount.value = selectedPackage()?.price_cents ?? "";
   }
 }
@@ -85,6 +107,7 @@ function resetGrantConfirmation() {
   el("plans-grant-method").value = "";
   el("plans-grant-reference").value = "";
   el("plans-grant-checked").checked = false;
+  el("plans-grant-ends").value = "";
   syncGrantAmount();
 }
 function render() {
@@ -151,9 +174,19 @@ function render() {
         el("plans-grant-customer").value = grant.user_id;
         el("plans-grant-plan").value = grant.plan_id;
         resetGrantConfirmation();
-        (grant.plan_id === "organizacao" ? el("plans-grant-tier") : el("plans-grant-payment-status")).focus();
+        const requestedTier = [ORGANIZACAO_TIERS.ate5, ORGANIZACAO_TIERS.ate12].includes(Number(grant.amount_cents))
+          ? String(Number(grant.amount_cents)) : "";
+        if (grant.plan_id === "organizacao" && requestedTier) {
+          el("plans-grant-tier").value = requestedTier;
+          syncGrantAmount();
+        }
+        if (grant.ends_at) el("plans-grant-ends").value = formatPtBrDateTime(grant.ends_at);
+        (grant.plan_id === "organizacao" && !requestedTier
+          ? el("plans-grant-tier") : el("plans-grant-payment-status")).focus();
         feedback(grant.plan_id === "organizacao"
-          ? "Escolha a faixa (até 5: 89900; até 12: 149900), confira o comprovante e confirme conscientemente antes de liberar."
+          ? requestedTier
+            ? `Faixa e valor preenchidos da solicitação (${money(Number(requestedTier))}). Confira o comprovante e confirme conscientemente antes de liberar.`
+            : "A solicitação não trouxe faixa válida. Escolha a faixa (até 5: 89900; até 12: 149900), confira o comprovante e confirme conscientemente antes de liberar."
           : "Confira o comprovante, escolha pagamento/método e confirme conscientemente antes de liberar.");
       });
       actions.append(release);
@@ -184,7 +217,8 @@ async function refresh() {
   if (!admin() || state.loading) return;
   state.loading = true;
   const epoch = ++state.epoch;
-  feedback("Consultando pacotes, clientes e concessões…");
+  root.setAttribute("aria-busy", "true");
+  feedback("Consultando pacotes, clientes e concessões…", false, true);
   try {
     const data = await rpc("proxiti_admin_package_state");
     if (epoch !== state.epoch) return;
@@ -194,10 +228,16 @@ async function refresh() {
   } catch (e) {
     const message = friendlyError(e);
     feedback(message.startsWith("Sessão expirada") ? message : "Planos não verificados. Aplique a migração V22 no Supabase e tente de novo. " + message, true);
-  } finally { state.loading = false; }
+  } finally { state.loading = false; root.setAttribute("aria-busy", "false"); }
 }
 el("plans-grant-plan").addEventListener("change", () => { resetGrantConfirmation(); });
-el("plans-grant-tier").addEventListener("change", syncGrantAmount);
+el("plans-grant-tier").addEventListener("change", () => {
+  if (el("plans-grant-plan").value !== "organizacao" && el("plans-grant-tier").value) {
+    el("plans-grant-tier").value = "";
+    feedback("A faixa só se aplica ao plano Organização.", true);
+  }
+  syncGrantAmount();
+});
 el("plans-refresh").addEventListener("click", () => void refresh());
 el("plans-package-new").addEventListener("click", () => fillPackageForm(null));
 el("plans-package-form").addEventListener("submit", async event => {
@@ -241,6 +281,8 @@ el("plans-grant-form").addEventListener("submit", async event => {
   if (paymentStatus === "confirmado" && !method) { feedback("Escolha o método do pagamento confirmado.", true); return; }
   if (paymentStatus === "confirmado" && !reference) { feedback("Informe a referência do comprovante conferido.", true); return; }
   if (!el("plans-grant-checked").checked) { feedback("Confirme que conferiu o comprovante ou registrou conscientemente sem cobrança.", true); return; }
+  const endsAt = parsePtBrDateTime(el("plans-grant-ends").value);
+  if (endsAt === undefined) { feedback("Data de término inválida. Use dd/mm/aaaa hh:mm, por exemplo 31/01/2027 23:59.", true); el("plans-grant-ends").focus(); return; }
   if (!window.confirm("Liberar este plano agora para o cliente escolhido?")) return;
   try {
     state.data = await rpc("proxiti_admin_grant_plan", {
@@ -248,7 +290,7 @@ el("plans-grant-form").addEventListener("submit", async event => {
       p_payment_method: paymentStatus === "confirmado" ? method : null,
       p_payment_reference: reference || null,
       p_amount_cents: amount,
-      p_ends_at: el("plans-grant-ends").value ? new Date(el("plans-grant-ends").value).toISOString() : null,
+      p_ends_at: endsAt ? endsAt.toISOString() : null,
       p_payment_status: paymentStatus,
     });
     render(); resetGrantConfirmation(); feedback("Plano liberado. O conteúdo já aparece na Minha PROXITI do cliente.");
