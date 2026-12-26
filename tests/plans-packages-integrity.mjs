@@ -1,0 +1,16 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const js = readFileSync(new URL("../assets/plans-packages.js", import.meta.url), "utf8");
+const ops = readFileSync(new URL("../assets/operations.js", import.meta.url), "utf8");
+assert.match(html, /data-side-view="plans"/);
+assert.match(html, /data-ops-view="plans"/);
+assert.match(html, /id="ops-plans"/);
+assert.match(html, /Dar plano a um cliente/);
+assert.match(html, /Pagamento automático/);
+assert.match(js, /proxiti_admin_package_state/);
+assert.match(js, /proxiti_admin_save_package/);
+assert.match(js, /proxiti_admin_grant_plan/);
+assert.match(js, /Solicitação não ativa/);
+assert.match(ops, /plans:isAdmin\(\)/);
+console.log("plans-packages-integrity: ok");
