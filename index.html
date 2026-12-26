@@ -21,7 +21,7 @@
 <link rel="stylesheet" href="./assets/uniproxiti-course-upgrade.css?v=20260927-1">
 <link rel="stylesheet" href="./assets/dashboard.css?v=20261222-1">
 <link rel="stylesheet" href="./assets/agents.css?v=20261223-2">
-<link rel="stylesheet" href="./assets/plans-packages.css?v=20261226-1">
+<link rel="stylesheet" href="./assets/plans-packages.css?v=20261226-2">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.1/dist/umd/supabase.js" defer></script>
 <script src="./assets/config.js" defer></script>
 <script src="./assets/app.js" defer></script>
@@ -58,7 +58,7 @@
 <script src="./assets/dashboard.js?v=20261222-4" defer></script>
 <script src="./assets/agents-model.js?v=20261223-1" defer></script>
 <script src="./assets/agents.js?v=20261223-2" defer></script>
-<script src="./assets/plans-packages.js?v=20261226-1" defer></script>
+<script src="./assets/plans-packages.js?v=20261226-2" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Ir para o conteúdo</a>
@@ -607,7 +607,8 @@
 <label>Nome<input id="plans-package-name" required maxlength="90"></label>
 <label>Rótulo<input id="plans-package-kicker" maxlength="60"></label>
 <label>Preço exibido<input id="plans-package-price-label" required maxlength="90" placeholder="R$ 149"></label>
-<label>Preço em centavos<input id="plans-package-price-cents" required type="number" min="0" step="1"></label>
+<label>Preço em centavos — faixa principal / até 5 pessoas<input id="plans-package-price-cents" required type="number" min="0" step="1" placeholder="Organização: 89900"></label>
+<label>Preço em centavos — até 12 pessoas (Organização)<input id="plans-package-price-cents-12" type="number" min="0" step="1" placeholder="Organização: 149900"></label>
 <label>Ordem<input id="plans-package-sort" type="number" step="1" value="100"></label>
 <label class="wide">Resumo<textarea id="plans-package-summary" rows="2" maxlength="600"></textarea></label>
 <label>Serviços incluídos<textarea id="plans-package-included" rows="7" placeholder="Um serviço por linha"></textarea></label>
@@ -619,15 +620,17 @@
 <button type="submit" class="primary">Salvar pacote</button>
 </form></section>
 <section class="px-panel"><h3>Dar plano a um cliente</h3>
-<p class="plans-muted">Use depois de conferir Pix/comprovante. Ao liberar, todo o conteúdo do pacote aparece na Minha PROXITI do cliente.</p>
+<p class="plans-muted">Nada nasce confirmado: escolha conscientemente pagamento e método, confira o comprovante e só então libere. Ao liberar, todo o conteúdo do pacote aparece na Minha PROXITI do cliente.</p>
 <form id="plans-grant-form" class="plans-form">
 <label>Cliente<select id="plans-grant-customer" required></select></label>
 <label>Plano<select id="plans-grant-plan" required></select></label>
-<label>Pagamento<select id="plans-grant-payment-status"><option value="confirmado">Confirmado</option><option value="sem_cobranca">Sem cobrança registrada</option></select></label>
-<label>Método<select id="plans-grant-method"><option value="pix">Pix</option><option value="cartao">Cartão</option><option value="transferencia">Transferência</option><option value="dinheiro">Dinheiro</option><option value="outro">Outro</option></select></label>
-<label>Referência do comprovante<input id="plans-grant-reference" maxlength="240" placeholder="ID Pix, recibo ou observação curta"></label>
-<label>Valor em centavos<input id="plans-grant-amount" type="number" min="0" step="1" placeholder="Vazio usa preço do pacote"></label>
+<label>Faixa da Organização<select id="plans-grant-tier" disabled><option value="">Escolha a faixa</option><option value="89900">Até 5 pessoas — R$ 899 (89900 centavos)</option><option value="149900">Até 12 pessoas — R$ 1.499 (149900 centavos)</option></select></label>
+<label>Pagamento<select id="plans-grant-payment-status" required><option value="">Escolha conscientemente</option><option value="confirmado">Pagamento confirmado</option><option value="sem_cobranca">Sem cobrança registrada</option></select></label>
+<label>Método<select id="plans-grant-method"><option value="">Escolha o método</option><option value="pix">Pix</option><option value="cartao">Cartão</option><option value="transferencia">Transferência</option><option value="dinheiro">Dinheiro</option><option value="outro">Outro</option></select></label>
+<label>Referência do comprovante<input id="plans-grant-reference" maxlength="240" placeholder="Obrigatória se pagamento confirmado"></label>
+<label>Valor em centavos<input id="plans-grant-amount" type="number" min="0" step="1" readonly placeholder="Definido pelo plano/faixa"></label>
 <label>Termina em (opcional)<input id="plans-grant-ends" type="datetime-local"></label>
+<label class="wide"><span><input id="plans-grant-checked" type="checkbox" required> Conferi o comprovante ou registrei conscientemente a liberação sem cobrança.</span></label>
 <button type="submit" class="primary">Liberar plano</button>
 </form></section>
 <section class="px-panel"><h3>Clientes e planos contratados</h3><div id="plans-grant-list" aria-live="polite"></div></section>
