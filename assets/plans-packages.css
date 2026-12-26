@@ -1,20 +1,71 @@
-/* Planos e pacotes — compacto, claro/escuro, mobile. */
-.plans-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
-.plans-card,.plans-row{border:1px solid var(--border,#ddd);border-radius:18px 18px 18px 7px;padding:16px;background:var(--surface,#fff);color:var(--text,#222)}
-.plans-card{display:flex;flex-direction:column;gap:8px;min-width:0}
-.plans-card h3,.plans-card p{margin:0}.plans-card ul{margin:4px 0;padding-left:1.1rem;line-height:1.5}
-.plans-muted{opacity:.78}.plans-row{display:grid;gap:6px;margin:10px 0}
-.plans-pill{justify-self:start;border:1px solid currentColor;border-radius:999px;padding:2px 9px;font-size:.82rem;font-weight:700}
-.plans-actions{display:flex;flex-wrap:wrap;gap:8px}.plans-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.plans-form label{display:grid;gap:6px;font-weight:650}.plans-form .wide{grid-column:1/-1}
-.plans-form input,.plans-form select,.plans-form textarea{width:100%;box-sizing:border-box}
-@media(max-width:900px){.plans-grid,.plans-form{grid-template-columns:1fr}}
-
-#plans-feedback{font-weight:700}
+/* Planos e pacotes — layout compacto, moderno e elegante.
+   Escopo fechado em #ops-plans: nenhuma outra página do painel muda. */
+#ops-plans{--pl-ink:var(--text,#29241f);--pl-muted:var(--muted,#6f675c);--pl-line:var(--border,#e3d9c8);--pl-card:var(--surface,#fffcf5);--pl-soft:var(--surface-2,#f6f0e4);--pl-petrol:#0f3d42;--pl-orange:#c75b26;display:grid;gap:14px;align-content:start;min-width:0}
+#ops-plans .central-page-hero{margin:0;padding:18px 20px;border:1px solid var(--pl-line);border-radius:20px 20px 20px 8px;background:linear-gradient(120deg,var(--pl-soft),var(--pl-card) 62%);box-shadow:none}
+#ops-plans .central-page-hero h2{margin:2px 0 4px;font-size:clamp(1.35rem,2.4vw,1.8rem);line-height:1.12;letter-spacing:-.02em}
+#ops-plans .central-page-hero p{margin:0;max-width:62ch;color:var(--pl-muted);line-height:1.45}
+#ops-plans .central-page-hero .kicker{color:var(--pl-orange);font-weight:800;letter-spacing:.14em;font-size:.72rem}
+#ops-plans .ops-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:2px 0 -4px}
+#ops-plans .ops-section-head h3,#ops-plans>.px-panel>h3{margin:0;font-size:1.05rem;letter-spacing:-.01em}
+#ops-plans .ops-section-head span{display:flex;gap:8px;flex-wrap:wrap}
+#ops-plans button{min-height:40px;border-radius:12px 12px 12px 5px;font-weight:700;cursor:pointer}
+#ops-plans button:focus-visible,#ops-plans input:focus-visible,#ops-plans select:focus-visible,#ops-plans textarea:focus-visible{outline:3px solid color-mix(in srgb,var(--pl-orange) 55%,transparent);outline-offset:2px}
+.plans-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.plans-card,.plans-row{border:1px solid var(--pl-line,#e3d9c8);border-radius:18px 18px 18px 7px;padding:16px;background:var(--pl-card,#fffcf5);color:var(--pl-ink,#29241f)}
+.plans-card{position:relative;display:flex;flex-direction:column;gap:7px;min-width:0;overflow:hidden;transition:border-color .18s ease,transform .18s ease}
+.plans-card::before{content:"";position:absolute;inset:0 auto 0 0;width:4px;background:linear-gradient(var(--pl-petrol),var(--pl-orange))}
+.plans-card:hover{border-color:color-mix(in srgb,var(--pl-orange) 55%,var(--pl-line));transform:translateY(-1px)}
+.plans-card small{color:var(--pl-orange);font-weight:800;letter-spacing:.12em;text-transform:uppercase;font-size:.7rem}
+.plans-card h3{margin:0;font-size:1.12rem;line-height:1.2}
+.plans-card>strong{font-size:1.28rem;line-height:1.15;color:var(--pl-petrol);letter-spacing:-.01em}
+html[data-theme="dark"] .plans-card>strong{color:#f0b48a}
+.plans-card p{margin:0;color:var(--pl-muted);line-height:1.45;font-size:.94rem}
+.plans-card ul{margin:2px 0 4px;padding:0;list-style:none;display:grid;gap:5px;line-height:1.4;font-size:.92rem}
+.plans-card li{position:relative;padding-left:18px}
+.plans-card li::before{content:"✓";position:absolute;left:0;color:var(--pl-orange);font-weight:900}
+.plans-card .plans-muted{margin-top:auto;padding-top:8px;border-top:1px solid var(--pl-line);font-size:.85rem;font-weight:700}
+.plans-card button{align-self:flex-start;margin-top:4px}
+.plans-muted{color:var(--pl-muted,#6f675c);line-height:1.45}
+#ops-plans>.px-panel{margin:0;padding:18px 20px;border:1px solid var(--pl-line);border-radius:20px 20px 20px 8px;background:var(--pl-card);box-shadow:none;display:grid;gap:12px;min-width:0}
+#ops-plans>.px-panel>p{margin:0;max-width:78ch}
+#ops-plans>.px-panel>h4{margin:4px 0 0}
+.plans-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px;align-items:start}
+.plans-form label{display:grid;gap:6px;font-weight:650;font-size:.92rem;min-width:0}
+.plans-form label>span{display:flex;align-items:center;gap:9px;font-weight:650;line-height:1.4}
+.plans-form .wide{grid-column:1/-1}
+.plans-form input,.plans-form select,.plans-form textarea{width:100%;box-sizing:border-box;min-height:42px;padding:9px 11px;border:1px solid var(--pl-line,#e3d9c8);border-radius:12px 12px 12px 5px;background:var(--pl-soft,#f6f0e4);color:var(--pl-ink,#29241f);font:inherit;font-weight:500}
+.plans-form textarea{min-height:0;line-height:1.45;resize:vertical}
+.plans-form input[type="checkbox"]{width:20px;height:20px;min-height:20px;flex:0 0 auto;accent-color:var(--pl-petrol)}
+.plans-form input[readonly]{background:color-mix(in srgb,var(--pl-petrol) 9%,var(--pl-card));font-weight:800}
+.plans-form small{font-weight:500}
+.plans-form>button{justify-self:start;padding-inline:18px}
+.plans-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 14px;align-items:center;margin:0 0 10px;padding:14px 16px}
+.plans-row strong{min-width:0;line-height:1.35}
+.plans-row small{grid-column:1/-1;color:var(--pl-muted);line-height:1.45;overflow-wrap:anywhere}
+.plans-pill{justify-self:end;border:1px solid color-mix(in srgb,var(--pl-orange) 65%,transparent);border-radius:999px;padding:3px 10px;font-size:.8rem;font-weight:800;color:var(--pl-orange);white-space:nowrap}
+.plans-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;padding-top:4px}
+#plans-grant-list:empty,#plans-payment-events:empty{display:none}
+#plans-billing-state{padding:11px 13px;border:1px dashed color-mix(in srgb,var(--pl-orange) 55%,var(--pl-line));border-radius:14px 14px 14px 6px;background:var(--pl-soft);font-weight:700;color:var(--pl-ink)}
+#plans-feedback{margin:0;border-radius:14px 14px 14px 6px;font-weight:700}
 #plans-feedback.plans-loading{display:flex;align-items:center;gap:10px;background:#0f3d42;color:#fff;border:2px solid #0f3d42}
 #plans-feedback.plans-loading::before{content:"";width:16px;height:16px;flex:0 0 auto;border-radius:50%;border:3px solid #ffffff66;border-top-color:#fff;animation:plans-spin .8s linear infinite}
 html[data-theme="dark"] #plans-feedback.plans-loading{background:#f6f0e4;color:#29241f;border-color:#f6f0e4}
 html[data-theme="dark"] #plans-feedback.plans-loading::before{border-color:#29241f55;border-top-color:#29241f}
 @keyframes plans-spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){#plans-feedback.plans-loading::before{animation:none}}
-.plans-form select[aria-disabled="true"]{color:var(--text,#222);background:var(--surface,#fff);opacity:1}
+.plans-form select[aria-disabled="true"]{color:var(--pl-ink,#29241f);background:var(--pl-soft,#f6f0e4);opacity:1}
+@media(max-width:1080px){.plans-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.plans-card:last-child{grid-column:1/-1}}
+@media(max-width:760px){
+  #ops-plans{gap:11px}
+  #ops-plans .central-page-hero,#ops-plans>.px-panel{padding:15px;border-radius:16px 16px 16px 7px}
+  .plans-grid,.plans-form{grid-template-columns:minmax(0,1fr)}
+  .plans-card:last-child{grid-column:auto}
+  .plans-card{padding:15px 15px 15px 18px}
+  #ops-plans .ops-section-head{align-items:flex-start}
+  #ops-plans .ops-section-head span{width:100%}
+  #ops-plans .ops-section-head button{flex:1}
+  .plans-form>button{width:100%}
+  .plans-row{grid-template-columns:minmax(0,1fr);padding:13px 14px}
+  .plans-pill{justify-self:start;white-space:normal}
+  .plans-actions button{flex:1}
+}
+@media(prefers-reduced-motion:reduce){.plans-card{transition:none}.plans-card:hover{transform:none}#plans-feedback.plans-loading::before{animation:none}}
