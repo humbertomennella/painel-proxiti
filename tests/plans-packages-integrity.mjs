@@ -28,7 +28,7 @@ assert.match(js, /auth session missing/);
 assert.match(js, /Sessão expirada\. Entre novamente/);
 assert.match(js, /Informe a referência do comprovante conferido/);
 
-assert.match(html, /plans-packages\.css\?v=20261226-4/);
+assert.match(html, /plans-packages\.css\?v=20261226-5/);
 assert.doesNotMatch(html, /id="plans-grant-tier" disabled/);
 assert.match(html, /aria-describedby="plans-grant-tier-hint"/);
 assert.match(html, /id="plans-grant-ends"[^>]*placeholder="dd\/mm\/aaaa hh:mm"/);
@@ -43,4 +43,7 @@ assert.match(js, /plans-loading/);
 const css = readFileSync(new URL("../assets/plans-packages.css", import.meta.url), "utf8");
 assert.match(css, /#plans-feedback\.plans-loading\{[^}]*background:#0f3d42;color:#fff/);
 assert.match(css, /data-theme="dark"\] #plans-feedback\.plans-loading/);
+assert.match(css, /#ops-plans\{[^}]*overflow-x:clip/);
+assert.match(css, /#ops-plans>\.central-page-hero\{[^}]*width:auto;max-width:100%;min-height:0;margin:0/);
+assert.match(css, /#ops-plans \.central-page-hero-copy h2\{color:var\(--pl-ink\)/);
 console.log("plans-packages-integrity: ok");
