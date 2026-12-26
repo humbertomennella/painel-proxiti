@@ -22,9 +22,25 @@ assert.doesNotMatch(html, /<select id="plans-grant-payment-status"><option value
 assert.doesNotMatch(html, /<select id="plans-grant-method"><option value="pix">/);
 assert.match(html, /id="plans-grant-checked" type="checkbox" required/);
 assert.match(html, /id="plans-grant-amount"[^>]*readonly/);
-assert.match(html, /plans-packages\.js\?v=20261226-2/);
+assert.match(html, /plans-packages\.js\?v=20261226-3/);
 assert.match(js, /ORGANIZACAO_TIERS = \{ ate5: 89900, ate12: 149900 \}/);
 assert.match(js, /auth session missing/);
 assert.match(js, /Sessão expirada\. Entre novamente/);
 assert.match(js, /Informe a referência do comprovante conferido/);
+
+assert.match(html, /plans-packages\.css\?v=20261226-3/);
+assert.doesNotMatch(html, /id="plans-grant-tier" disabled/);
+assert.match(html, /aria-describedby="plans-grant-tier-hint"/);
+assert.match(html, /id="plans-grant-ends"[^>]*placeholder="dd\/mm\/aaaa hh:mm"/);
+assert.doesNotMatch(html, /id="plans-grant-ends" type="datetime-local"/);
+assert.match(js, /requestedTier/);
+assert.match(js, /Faixa e valor preenchidos da solicitação/);
+assert.match(js, /tier\.disabled = false/);
+assert.match(js, /aria-disabled/);
+assert.match(js, /parsePtBrDateTime/);
+assert.match(js, /formatPtBrDateTime/);
+assert.match(js, /plans-loading/);
+const css = readFileSync(new URL("../assets/plans-packages.css", import.meta.url), "utf8");
+assert.match(css, /#plans-feedback\.plans-loading\{[^}]*background:#0f3d42;color:#fff/);
+assert.match(css, /data-theme="dark"\] #plans-feedback\.plans-loading/);
 console.log("plans-packages-integrity: ok");

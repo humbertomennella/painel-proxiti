@@ -9,3 +9,12 @@
 .plans-form label{display:grid;gap:6px;font-weight:650}.plans-form .wide{grid-column:1/-1}
 .plans-form input,.plans-form select,.plans-form textarea{width:100%;box-sizing:border-box}
 @media(max-width:900px){.plans-grid,.plans-form{grid-template-columns:1fr}}
+
+#plans-feedback{font-weight:700}
+#plans-feedback.plans-loading{display:flex;align-items:center;gap:10px;background:#0f3d42;color:#fff;border:2px solid #0f3d42}
+#plans-feedback.plans-loading::before{content:"";width:16px;height:16px;flex:0 0 auto;border-radius:50%;border:3px solid #ffffff66;border-top-color:#fff;animation:plans-spin .8s linear infinite}
+html[data-theme="dark"] #plans-feedback.plans-loading{background:#f6f0e4;color:#29241f;border-color:#f6f0e4}
+html[data-theme="dark"] #plans-feedback.plans-loading::before{border-color:#29241f55;border-top-color:#29241f}
+@keyframes plans-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#plans-feedback.plans-loading::before{animation:none}}
+.plans-form select[aria-disabled="true"]{color:var(--text,#222);background:var(--surface,#fff);opacity:1}
